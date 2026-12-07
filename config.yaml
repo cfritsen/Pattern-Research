@@ -1,4 +1,4 @@
-index: sp500
+index: sp600
 data_dir: data
 report_dir: reports
 start_date: '1996-01-01'

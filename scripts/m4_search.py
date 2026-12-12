@@ -80,7 +80,7 @@ def main() -> None:
         insert_cols = ["pattern_id", "run_id", "view", "horizon", "outcome_type", "split",
                       "n_occurrences", "n_thinned", "mean_fwd_return", "baseline_mean", "hit_rate",
                       "baseline_hit_rate", "effect", "p_value", "q_value", "ci_low", "ci_high",
-                      "breadth_stocks", "breadth_years", "passed"]
+                      "breadth_stocks", "breadth_years", "avg_beta", "passed"]
         for _, row in df.iterrows():
             insert_result(conn, {k: (None if pd.isna(row[k]) else row[k]) for k in insert_cols})
         conn.commit()

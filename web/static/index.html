@@ -519,6 +519,7 @@ const COLUMNS = [
   { id: 'fdr', label: 'FDR', tip: 'False Discovery Rate', numeric: true, get: r => getViewField(r, 'q_value'), fmt: fmtPct0, filter: 'range' },
   { id: 'stocks', label: 'Stocks Agreed', numeric: true, get: r => getViewField(r, 'breadth_stocks'), fmt: fmtPct0, filter: 'range' },
   { id: 'years', label: 'Years Agreed', numeric: true, get: r => getViewField(r, 'breadth_years'), fmt: fmtPct0, filter: 'range' },
+  { id: 'beta', label: 'Avg Beta', tip: "Average market beta (from the prior year of daily returns) of the stocks on the days this pattern matched. Far from 1.0 means the pattern may just be high-beta or low-beta stocks moving with or against the market, not timing information.", numeric: true, get: r => r.avg_beta, fmt: v => (v === null || v === undefined || Number.isNaN(v)) ? 'N/A' : v.toFixed(2), filter: 'range' },
   { id: 'overlap', label: 'Correlation', tip: "Measures how often this pattern's conditions occur together. Correlated: they tend to occur together. Anti-correlated: they tend to occur apart. N/A: no meaningful correlation.",
     category: true, get: r => overlapCategory(r.overlap_ratio),
     fmt: v => OVERLAP_OPTS.find(([k]) => k === v)[1], filter: 'category', opts: OVERLAP_OPTS },

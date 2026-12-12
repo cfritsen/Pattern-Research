@@ -107,7 +107,7 @@ def connect(cfg: dict) -> sqlite3.Connection:
             conn.execute(stmt)
         except sqlite3.OperationalError:
             pass  # table/column already exists
-    for col in ("overlap_ratio", "top3_year_share", "mean_excl_top3"):
+    for col in ("overlap_ratio", "top3_year_share", "mean_excl_top3", "avg_beta"):
         try:
             conn.execute(f"ALTER TABLE pattern_results_pooled ADD COLUMN {col} REAL")
         except sqlite3.OperationalError:

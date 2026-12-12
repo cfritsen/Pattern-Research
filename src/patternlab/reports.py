@@ -62,7 +62,7 @@ def build_pattern_context(conn, cost: float = 0.0) -> pd.DataFrame:
         f"SELECT r.pattern_id, p.description, p.conditions_json, r.view, r.split, r.passed, "
         f"r.n_occurrences, r.n_thinned, r.mean_fwd_return, r.baseline_mean, r.effect, r.q_value, "
         f"r.hit_rate, r.breadth_stocks, r.breadth_years, r.overlap_ratio, r.top3_year_share, "
-        f"r.mean_excl_top3 "
+        f"r.mean_excl_top3, r.avg_beta "
         f"FROM pattern_results_pooled r JOIN patterns p ON p.pattern_id = r.pattern_id "
         f"WHERE r.pattern_id IN ({placeholders})", conn, params=ids)
 
@@ -106,6 +106,8 @@ def build_pattern_context(conn, cost: float = 0.0) -> pd.DataFrame:
         flagged_rows["top3_year_share"].where(passed_flagged))
     merged["mean_excl_top3"] = all_rows["mean_excl_top3"].where(passed_all).combine_first(
         flagged_rows["mean_excl_top3"].where(passed_flagged))
+    merged["avg_beta"] = all_rows["avg_beta"].where(passed_all).combine_first(
+        flagged_rows["avg_beta"].where(passed_flagged))
     merged["reference_mean"] = all_rows["mean_fwd_return"].where(passed_all).combine_first(
         flagged_rows["mean_fwd_return"].where(passed_flagged))
 
@@ -307,6 +309,7 @@ def to_api_rows(context: pd.DataFrame, edges_by_feature: dict, clusters: dict | 
             "n_raw_all": _clean(row["n_raw_all"]),
             "n_raw_flagged": _clean(row["n_raw_flagged"]),
             "pre_index_bias": _pre_index_bias_frac(row["n_raw_all"], row["n_raw_flagged"]),
+            "avg_beta": _clean(row["avg_beta"]),
             "overlap_ratio": _clean(row["overlap_ratio"]),
             "top3_year_share": _clean(row["top3_year_share"]),
             "mean_excl_top3": _clean(row["mean_excl_top3"]),

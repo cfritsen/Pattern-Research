@@ -52,3 +52,44 @@ def test_confirm_edge_prefers_stored_confirm_edge_and_falls_back():
     assert np.isclose(confirm_edge(row, "all"), 0.01)
     row = pd.Series({"confirm_mean_fwd_return_all": np.nan, "baseline_mean_all": 0.04})
     assert pd.isna(confirm_edge(row, "all"))
+
+
+def make_beta_case(beta_true: float, alpha: float = 0.0, seed=2):
+    """Stocks that move beta_true times the market plus alpha. The market is up on average, so a high-beta
+    pattern looks like an edge unless the Edge is beta-adjusted."""
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range("2010-01-01", periods=1500)
+    market_ret = rng.normal(0.004, 0.01, len(dates))
+    market = pd.DataFrame({"fwd_ret": market_ret}, index=dates)
+    rows = []
+    for t in range(40):
+        for i, d in enumerate(dates[::2]):
+            rows.append((f"T{t}", d, d.year, i * 10,
+                         beta_true * market.loc[d, "fwd_ret"] + alpha + rng.normal(0, 0.01), beta_true))
+    sub = pd.DataFrame(rows, columns=["ticker", "date", "year", "bar_pos", "fwd_ret_5", "beta"])
+    sub["up_hit"] = (sub["fwd_ret_5"] > 0).astype(float)
+    sub["down_hit"] = (sub["fwd_ret_5"] < 0).astype(float)
+    return sub, market
+
+
+def test_high_beta_without_alpha_has_no_edge():
+    sub, market = make_beta_case(beta_true=1.5)
+    r = evaluate_condition(sub, market, "all", 5)
+    assert abs(r["effect"]) < 0.0007                                  # beta-adjusted: nothing left
+    assert abs(r["avg_beta"] - 1.5) < 1e-9
+    assert np.isclose(r["mean_fwd_return"], r["effect"] + r["baseline_mean"])
+    unadjusted = r["mean_fwd_return"] - market["fwd_ret"].mean()
+    assert unadjusted > 0.0015                                        # the old Edge would have claimed this
+
+
+def test_alpha_on_top_of_beta_is_still_found():
+    sub, market = make_beta_case(beta_true=1.5, alpha=0.003, seed=3)
+    r = evaluate_condition(sub, market, "all", 5)
+    assert abs(r["effect"] - 0.003) < 0.0007 and r["effect"] > 0
+
+
+def test_occurrences_without_a_beta_are_left_out():
+    sub, market = make_beta_case(beta_true=1.0)
+    sub.loc[sub.index[:1000], "beta"] = np.nan
+    r = evaluate_condition(sub, market, "all", 5)
+    assert r is not None and np.isclose(r["avg_beta"], 1.0)

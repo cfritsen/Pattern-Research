@@ -6,6 +6,7 @@ import pandas as pd
 from patternlab.buckets import bucket_feature
 from patternlab.universe import in_index_flag
 from patternlab.stats import thin_non_overlapping, cluster_bootstrap_pvalue, breadth
+from patternlab.beta import attach_beta
 
 MIN_OCCURRENCES = 300
 MIN_PER_STOCK = 30
@@ -44,6 +45,8 @@ def load_panel(cfg: dict, uni: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
         frames.append(df)
     panel = pd.concat(frames)
     panel["bar_pos"] = panel.groupby("ticker").cumcount()
+    # Trailing beta per stock and day (prior data only); a diagnostic, not a feature or a pass rule.
+    panel = attach_beta(panel)
     panel = panel[panel["tradable"]].copy()
     panel["date"] = panel.index
     panel["year"] = panel["date"].dt.year
@@ -71,7 +74,12 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
 
     fwd = thin[f"fwd_ret_{h0}"].astype(float)
     dates_np = thin["date"].to_numpy()
-    stock_baseline = market.reindex(thin["date"])["fwd_ret"].to_numpy()
+    market_ret = market.reindex(thin["date"])["fwd_ret"].to_numpy()
+    # Beta-adjusted expectation (BF-13 beta finding): what the stock would be expected to earn on that day
+    # given its trailing beta (prior data only). Occurrences with no beta yet (first ~126 days of a stock's
+    # history) are left out. Without a beta column (old callers, tests) beta is 1, the old date-matched Edge.
+    beta = thin["beta"].to_numpy(dtype=float) if "beta" in thin.columns else np.ones(len(thin))
+    stock_baseline = beta * market_ret
     excess = fwd.to_numpy() - stock_baseline
     valid = ~np.isnan(excess)
     excess, dates_np = excess[valid], dates_np[valid]
@@ -80,9 +88,10 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
 
     raw_baseline_mean = float(market["fwd_ret"].mean())
     p, lo, hi = cluster_bootstrap_pvalue(excess, dates_np, baseline=0.0)
-    # Edge is the same quantity the p-value tests: the average date-matched excess (each occurrence's
-    # return minus the market's average return on that same day). Baseline is then the market's average
-    # on the pattern's own days, so Return = Edge + Baseline still holds. (BF-13 finding vii: the Edge
+    # Edge is the same quantity the p-value tests: the average beta-adjusted, date-matched excess (each
+    # occurrence's return minus beta times the market's average return on that same day). Baseline is then
+    # the average expected return on the pattern's own days (beta times the market), so Return = Edge +
+    # Baseline still holds. (BF-13 finding vii: the Edge
     # used to be the occurrence mean minus the market's overall mean, which also carried date-timing luck.)
     edge = float(excess.mean())
     matched_baseline = float(np.mean(stock_baseline[valid]))
@@ -96,6 +105,10 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
 
     hit_col = "up_hit" if direction >= 0 else "down_hit"     # BF-10: hit rate in the pattern's own direction
     mh = thin[hit_col].notna()
+    # Average trailing beta of the matched occurrences (diagnostic): a pattern far from 1.0 may be a beta
+    # effect (high-beta stocks beating a rising market) rather than timing information.
+    betas = beta[valid]
+    avg_beta = float(np.nanmean(betas)) if betas.size and not np.isnan(betas).all() else float("nan")
     return dict(
         n_occurrences=int(n), n_thinned=int(len(thin)),
         mean_fwd_return=matched_return, baseline_mean=matched_baseline,
@@ -103,5 +116,5 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
         baseline_hit_rate=float("nan"),
         effect=edge,
         p_value=p, ci_low=lo, ci_high=hi,
-        breadth_stocks=s_frac, breadth_years=y_frac,
+        breadth_stocks=s_frac, breadth_years=y_frac, avg_beta=avg_beta,
     )

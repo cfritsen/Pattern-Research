@@ -1,4 +1,4 @@
-index: sp600
+index: sp500
 data_dir: data
 report_dir: reports
 start_date: '1996-01-01'
@@ -25,4 +25,3 @@ index_costs:
   sp500: 0.001
   sp400: 0.002
   sp600: 0.003
-  etfs: 0.0005

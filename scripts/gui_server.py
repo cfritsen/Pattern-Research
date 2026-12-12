@@ -50,8 +50,6 @@ FIELD_METADATA = [
      "help": "Same, for mid-cap stocks (wider spreads, so a higher default)."},
     {"key": "cost_sp600", "label": "Trading cost: S&P 600", "type": "number", "min": 0, "step": 0.0001,
      "help": "Same, for small-cap stocks (widest spreads, so the highest default)."},
-    {"key": "cost_etfs", "label": "Trading cost: Curated ETFs", "type": "number", "min": 0, "step": 0.0001,
-     "help": "Same, for the curated ETFs (very liquid funds with tight spreads, so a low default)."},
     {"key": "corr_prune_threshold", "label": "Correlation prune threshold", "type": "number", "min": 0.01, "max": 0.99, "step": 0.01,
      "help": "Feature pairs with |Spearman correlation| above this are excluded from 2-condition testing."},
     {"key": "test_all_buckets", "label": "Test all buckets (full grid)", "type": "boolean",

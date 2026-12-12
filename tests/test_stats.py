@@ -142,3 +142,12 @@ def test_a_bearish_pattern_can_pass_the_breadth_rule():
     res = evaluate_condition(pd.DataFrame(rows), market, "all", 5)
     assert res is not None and res["effect"] < 0
     assert res["breadth_stocks"] > 0.9 and res["breadth_years"] > 0.9
+
+
+def test_calibrated_z_is_centre_over_standard_error_and_safe_on_bad_input():
+    from patternlab.stats import calibrated_z
+    z = calibrated_z([0.0, -1.0, float("nan"), 1.0], [2.0, 1.0, 1.0, 1.0])
+    assert np.isclose(z[0], 1.0 / (2.0 / 3.92))      # centre 1, se 2/3.92
+    assert z[1] == 0.0                                # centred on zero
+    assert z[2] == 0.0                                # missing interval never passes
+    assert z[3] == 0.0                                # zero width never passes

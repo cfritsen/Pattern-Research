@@ -80,18 +80,28 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
 
     raw_baseline_mean = float(market["fwd_ret"].mean())
     p, lo, hi = cluster_bootstrap_pvalue(excess, dates_np, baseline=0.0)
-    direction = 1 if float(fwd.mean()) >= raw_baseline_mean else -1     # bullish / bearish pattern
-    s_frac, y_frac = breadth(fwd.to_numpy(), thin["ticker"].to_numpy(), thin["year"].to_numpy(),
-                             raw_baseline_mean, direction)
+    # Edge is the same quantity the p-value tests: the average date-matched excess (each occurrence's
+    # return minus the market's average return on that same day). Baseline is then the market's average
+    # on the pattern's own days, so Return = Edge + Baseline still holds. (BF-13 finding vii: the Edge
+    # used to be the occurrence mean minus the market's overall mean, which also carried date-timing luck.)
+    edge = float(excess.mean())
+    matched_baseline = float(np.mean(stock_baseline[valid]))
+    matched_return = float(np.mean(fwd.to_numpy()[valid]))
+    direction = 1 if edge >= 0 else -1     # bullish / bearish pattern
+    # Breadth is measured on the same excess as the Edge, with zero as the baseline: a stock or year counts
+    # when its average excess is on the pattern's side of zero. (It used raw returns against the market's
+    # overall mean, so a strong market year counted for any pattern. BF-13.)
+    s_frac, y_frac = breadth(excess, thin["ticker"].to_numpy()[valid], thin["year"].to_numpy()[valid],
+                             0.0, direction)
 
     hit_col = "up_hit" if direction >= 0 else "down_hit"     # BF-10: hit rate in the pattern's own direction
     mh = thin[hit_col].notna()
     return dict(
         n_occurrences=int(n), n_thinned=int(len(thin)),
-        mean_fwd_return=float(fwd.mean()), baseline_mean=raw_baseline_mean,
+        mean_fwd_return=matched_return, baseline_mean=matched_baseline,
         hit_rate=float(thin.loc[mh, hit_col].mean()) if mh.any() else float("nan"),
         baseline_hit_rate=float("nan"),
-        effect=float(fwd.mean()) - raw_baseline_mean,
+        effect=edge,
         p_value=p, ci_low=lo, ci_high=hi,
         breadth_stocks=s_frac, breadth_years=y_frac,
     )

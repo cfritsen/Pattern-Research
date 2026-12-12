@@ -2,12 +2,12 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from patternlab.config import load_config, ensure_dirs, manifest_path, cost_for
+from patternlab.config import load_config, ensure_dirs, manifest_path, cost_for, z_cutoff_for
 from patternlab.universe_fetch import get_universe
 from patternlab.buckets import CATEGORICAL, drop_date_level_pairs
 from patternlab.search import load_panel, build_buckets
 from patternlab.correlation import spearman_matrix, prune_pairs
-from patternlab.stats import benjamini_hochberg, bh_qvalues
+from patternlab.stats import benjamini_hochberg, bh_qvalues, calibrated_z
 from patternlab.db import connect, insert_run, get_or_create_pattern, insert_result
 from patternlab.parallel import run_search
 
@@ -111,7 +111,7 @@ def main() -> None:
 
     # --- joint FDR across M4's stored discovery p-values and these new ones ---
     old = pd.read_sql(
-        "SELECT result_id, pattern_id, p_value, breadth_stocks, breadth_years, effect "
+        "SELECT result_id, pattern_id, p_value, breadth_stocks, breadth_years, effect, ci_low, ci_high "
         "FROM pattern_results_pooled WHERE split='discovery' "
         "AND run_id = (SELECT MAX(run_id) FROM runs WHERE n_conditions = 1)", conn)
     n_old = len(old)
@@ -121,8 +121,10 @@ def main() -> None:
     passed_all = benjamini_hochberg(combined_p, q=0.05)
 
     old["q_value"] = q_all[:n_old]
+    zc = z_cutoff_for(cfg)     # calibrated cutoff (BF-13), applied on top of the FDR step
+    old_z = calibrated_z(old["ci_low"].to_numpy(), old["ci_high"].to_numpy())
     old["final_pass"] = [int(p and old["breadth_stocks"].iloc[i] >= 0.6 and old["breadth_years"].iloc[i] >= 0.6
-                            and abs(old["effect"].iloc[i]) > cost)
+                            and abs(old["effect"].iloc[i]) > cost and abs(old_z[i]) >= zc)
                          for i, p in enumerate(passed_all[:n_old])]
     for _, r in old.iterrows():
         conn.execute("UPDATE pattern_results_pooled SET q_value=?, passed=? WHERE result_id=?",
@@ -139,9 +141,10 @@ def main() -> None:
         disc_idx = df2.index[df2["split"] == "discovery"]
         df2.loc[disc_idx, "q_value"] = q_all[n_old:]
         fdr_pass = passed_all[n_old:]
+        new_z = calibrated_z(df2.loc[disc_idx, "ci_low"].to_numpy(), df2.loc[disc_idx, "ci_high"].to_numpy())
         final_pass = [int(p and df2.loc[i, "breadth_stocks"] >= 0.6 and df2.loc[i, "breadth_years"] >= 0.6
-                          and abs(df2.loc[i, "effect"]) > cost)
-                     for i, p in zip(disc_idx, fdr_pass)]
+                          and abs(df2.loc[i, "effect"]) > cost and abs(zi) >= zc)
+                     for i, p, zi in zip(disc_idx, fdr_pass, new_z)]
         df2.loc[disc_idx, "passed"] = final_pass
         pass_map = dict(zip(df2.loc[disc_idx, "pattern_id"], final_pass))
         conf_idx = df2.index[df2["split"] == "confirm"]

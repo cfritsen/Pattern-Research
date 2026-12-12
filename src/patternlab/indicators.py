@@ -91,6 +91,9 @@ def load_vix_close(cfg: dict) -> pd.Series | None:
     """VIX closes (shared market-data folder): refreshes the cached ^VIX file if it can, falls back to the cache, and
     returns None (with a printed note) if neither works."""
     from patternlab.config import market_data_dir
+    if cfg.get("offline"):
+        # Shuffle-test sandbox: read the cached file only, never refresh it from the network.
+        return pd.read_parquet(market_data_dir(cfg) / f"{VIX_TICKER}.parquet")["adj_close"].dropna()
     try:
         from patternlab.fetch import get_prices
         return get_prices(VIX_TICKER, cfg, incremental=True, shared=True)[0]["adj_close"].dropna()

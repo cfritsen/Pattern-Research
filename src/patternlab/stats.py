@@ -73,6 +73,23 @@ def cluster_bootstrap_pvalue(values: np.ndarray, dates: np.ndarray, baseline: fl
     return float(p), float(lo), float(hi)
 
 
+DEFAULT_Z_CUTOFF = 6.0
+
+
+def calibrated_z(ci_low, ci_high) -> np.ndarray:
+    """z-score of a pattern's mean excess: the centre of its bootstrap confidence interval
+    over its standard error (interval width / 3.92). Used as the pass cutoff because shuffled-data
+    runs showed the bootstrap p-values are over-confident (standard errors understated about 2x,
+    BF-13): on shuffled data about 4% of tested patterns exceed 5 and about 0% exceed 6.
+    A missing interval or zero width gives 0 (never passes)."""
+    lo = np.asarray(ci_low, dtype=float)
+    hi = np.asarray(ci_high, dtype=float)
+    se = (hi - lo) / 3.92
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = ((lo + hi) / 2) / se
+    return np.where(np.isfinite(z), z, 0.0)
+
+
 def benjamini_hochberg(pvals: np.ndarray, q: float = 0.05) -> np.ndarray:
     """Returns a boolean pass/fail array at FDR level q."""
     n = len(pvals)

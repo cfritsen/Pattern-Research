@@ -70,6 +70,10 @@ def build_pattern_context(conn, cost: float = 0.0) -> pd.DataFrame:
     disc = df[df["split"] == "discovery"].copy()
     conf = df[df["split"] == "confirm"].set_index(["pattern_id", "view"])["mean_fwd_return"]
     disc["confirm_mean_fwd_return"] = disc.set_index(["pattern_id", "view"]).index.map(conf)
+    # The confirm period's own Edge (its return minus the market on its own days): the direction check
+    # compares signs of discovery and confirm Edge, so it must not use the discovery baseline.
+    conf_edge = df[df["split"] == "confirm"].set_index(["pattern_id", "view"])["effect"]
+    disc["confirm_effect"] = disc.set_index(["pattern_id", "view"]).index.map(conf_edge)
 
     all_rows = disc[disc["view"] == "all"].set_index("pattern_id")
     flagged_rows = disc[disc["view"] == "flagged"].set_index("pattern_id")
@@ -91,7 +95,7 @@ def build_pattern_context(conn, cost: float = 0.0) -> pd.DataFrame:
     passed_all = all_rows["passed"].fillna(0).astype(bool)
     passed_flagged = flagged_rows["passed"].fillna(0).astype(bool)
 
-    for col in ["mean_fwd_return", "baseline_mean", "effect", "confirm_mean_fwd_return",
+    for col in ["mean_fwd_return", "baseline_mean", "effect", "confirm_mean_fwd_return", "confirm_effect",
                "q_value", "hit_rate", "breadth_stocks", "breadth_years"]:
         merged[f"{col}_all"] = all_rows[col].where(passed_all)
         merged[f"{col}_flagged"] = flagged_rows[col].where(passed_flagged)
@@ -108,7 +112,7 @@ def build_pattern_context(conn, cost: float = 0.0) -> pd.DataFrame:
     if cost > 0:
         for view in ("all", "flagged"):
             within = merged[f"effect_{view}"].abs() <= cost
-            for col in ["mean_fwd_return", "baseline_mean", "effect", "confirm_mean_fwd_return",
+            for col in ["mean_fwd_return", "baseline_mean", "effect", "confirm_mean_fwd_return", "confirm_effect",
                         "q_value", "hit_rate", "breadth_stocks", "breadth_years"]:
                 merged.loc[within, f"{col}_{view}"] = np.nan
             # Return and Edge are both shown net of cost (Edge = Return - Baseline still holds)
@@ -146,18 +150,25 @@ def return_matches_edge(mean_return, effect) -> bool:
     return (mean_return >= 0) == (effect >= 0)
 
 
+def confirm_edge(row, view: str):
+    """The confirm period's Edge for one view. Uses the stored confirm-period Edge when there is one
+    (always the case for results saved from 2026-12-11 on, and for older ones too). Falls back to the
+    confirm return minus the stored baseline when the column is absent."""
+    ce = row.get(f"confirm_effect_{view}") if hasattr(row, "get") else None
+    if ce is not None and pd.notna(ce):
+        return ce
+    c = row[f"confirm_mean_fwd_return_{view}"]
+    return (c - row[f"baseline_mean_{view}"]) if pd.notna(c) else np.nan
+
+
 def passes_direction_filter(row) -> bool:
     ok_all = True
     if pd.notna(row["effect_all"]):
-        c = row["confirm_mean_fwd_return_all"]
-        ok_all = (same_direction(row["effect_all"],
-                                 (c - row["baseline_mean_all"]) if pd.notna(c) else np.nan)
+        ok_all = (same_direction(row["effect_all"], confirm_edge(row, "all"))
                   and return_matches_edge(row["mean_fwd_return_all"], row["effect_all"]))
     ok_flagged = True
     if pd.notna(row["effect_flagged"]):
-        c = row["confirm_mean_fwd_return_flagged"]
-        ok_flagged = (same_direction(row["effect_flagged"],
-                                     (c - row["baseline_mean_flagged"]) if pd.notna(c) else np.nan)
+        ok_flagged = (same_direction(row["effect_flagged"], confirm_edge(row, "flagged"))
                       and return_matches_edge(row["mean_fwd_return_flagged"], row["effect_flagged"]))
     return ok_all and ok_flagged
 
@@ -263,11 +274,10 @@ def direction_ok(row, view: str):
         return None
     if not return_matches_edge(row[f"mean_fwd_return_{view}"], effect):
         return False
-    confirm = row[f"confirm_mean_fwd_return_{view}"]
-    baseline = row[f"baseline_mean_{view}"]
-    if pd.isna(confirm):
+    ce = confirm_edge(row, view)
+    if pd.isna(ce):
         return True
-    return same_direction(effect, confirm - baseline)
+    return same_direction(effect, ce)
 
 
 def load_clusters(conn) -> dict[int, dict]:

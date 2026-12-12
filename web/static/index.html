@@ -418,7 +418,6 @@ const INDEX_LABELS = {
   sp500: 'S&P 500 Large Cap',
   sp400: 'S&P 400 Mid Cap',
   sp600: 'S&P 600 Small Cap',
-  etfs: 'Curated ETFs',
 };
 
 async function populateNavIndexSelector() {
@@ -845,7 +844,7 @@ const DEFAULT_CONFIG = {
   index: "sp500", start_date: "1996-01-01", use_stooq_fallback: true,
   jump_threshold: 0.25, pause_seconds: 0.5,
   start_overrides: { JCI: "2007-07-02" },
-  horizon: 5, move_atr: 1.0, discovery_frac: 0.70, cost_sp500: 0.001, cost_sp400: 0.002, cost_sp600: 0.003, cost_etfs: 0.0005,
+  horizon: 5, move_atr: 1.0, discovery_frac: 0.70, cost_sp500: 0.001, cost_sp400: 0.002, cost_sp600: 0.003,
   corr_prune_threshold: 0.7, test_all_buckets: false, multithreading: false,
   disabled_features: [],
 };
@@ -999,6 +998,8 @@ document.getElementById('resetDefaultsBtn').addEventListener('click', resetDefau
 // ========================================================================
 let lastRenderedMode = null;
 let previousJobStatus = null;
+let previousRunKey = null;      // identifies the newest finished run (BF-14)
+let runKeySeeded = false;       // the first poll only records the starting point, it never refreshes
 let successVisible = false;
 
 const JOB_LABELS = { update_data: 'Update Price Data', full_rediscovery: 'Full Rediscovery' };
@@ -1031,8 +1032,18 @@ function renderDiscoveryBanner(priceUpdate, d) {
 function renderJobProgress(status) {
   const box = document.getElementById('jobProgress');
 
-  if (previousJobStatus === 'running' && status.status === 'done') {
-    successVisible = true;
+  // BF-14: in a queue the next job starts the moment one finishes, so the running -> done change can be
+  // missed between polls. The list of finished runs is the reliable signal: a new entry for the index on
+  // screen means that index's data has just changed.
+  const doneNow = previousJobStatus === 'running' && status.status === 'done';
+  const finishedRuns = status.results || [];
+  const lastRun = finishedRuns.length ? finishedRuns[finishedRuns.length - 1] : null;
+  const runKey = lastRun ? `${lastRun.finished_at}|${lastRun.index}|${lastRun.job_name}` : null;
+  const newRunOnScreen = runKeySeeded && runKey !== null && runKey !== previousRunKey && lastRun.index === currentIndex;
+  previousRunKey = runKey;
+  runKeySeeded = true;
+  if (doneNow) successVisible = true;
+  if (doneNow || newRunOnScreen) {
     loadHorizon();
     loadPatterns();
     loadWatchlist();

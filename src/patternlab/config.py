@@ -10,7 +10,7 @@ VALID_HORIZONS = (1, 5, 10, 20, 63, 126, 252)
 # Judgment-based starting points: wider bid/ask spreads and more price impact as
 # companies get smaller. Override per index with `index_costs` in config.yaml or
 # on the Settings page. `cost` is only the fallback for an index with no entry here.
-DEFAULT_INDEX_COSTS = {"sp500": 0.001, "sp400": 0.002, "sp600": 0.003, "etfs": 0.0005}
+DEFAULT_INDEX_COSTS = {"sp500": 0.001, "sp400": 0.002, "sp600": 0.003}
 
 
 def cost_for(cfg: dict) -> float:
@@ -20,6 +20,13 @@ def cost_for(cfg: dict) -> float:
     if own is None:
         own = DEFAULT_INDEX_COSTS.get(index)
     return float(own if own is not None else cfg.get("cost", 0.001))
+
+def z_cutoff_for(cfg: dict) -> float:
+    """Calibrated z-score a pattern must exceed to pass (BF-13). Default 6, the strict start
+    chosen by the owner 2026-12-11. Relax only if it proves too strict."""
+    from patternlab.stats import DEFAULT_Z_CUTOFF
+    return float(cfg.get("z_cutoff", DEFAULT_Z_CUTOFF))
+
 
 REQUIRED_KEYS = [
     "index", "data_dir", "report_dir", "start_date",
@@ -66,6 +73,8 @@ def save_config(cfg: dict, path: str = "config.yaml") -> None:
         ordered["start_overrides"] = cfg["start_overrides"]
     if "index_costs" in cfg:
         ordered["index_costs"] = cfg["index_costs"]
+    if "z_cutoff" in cfg:
+        ordered["z_cutoff"] = cfg["z_cutoff"]
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(ordered, f, default_flow_style=False, sort_keys=False)
 
@@ -90,6 +99,9 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
 
     if "move_atr" in cfg and (not isinstance(cfg["move_atr"], (int, float)) or cfg["move_atr"] <= 0):
         errors.append(f"move_atr={cfg['move_atr']!r} must be a positive number.")
+
+    if "z_cutoff" in cfg and (not isinstance(cfg["z_cutoff"], (int, float)) or cfg["z_cutoff"] <= 0):
+        errors.append(f"z_cutoff={cfg['z_cutoff']!r} must be a positive number.")
 
     if "cost" in cfg and (not isinstance(cfg["cost"], (int, float)) or cfg["cost"] < 0):
         errors.append(

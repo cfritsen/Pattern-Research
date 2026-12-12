@@ -77,3 +77,16 @@ def test_per_stock_view_uses_the_stocks_own_baseline(tmp_path):
     r = stock_view(conn, "AAA", ctx, 10, cost=0.001).iloc[0]
     assert abs(r["baseline_mean_all"] - 0.010) < 1e-12 and abs(r["edge_all"] - (0.0125 - 0.010 - 0.001)) < 1e-9
     assert abs(r["baseline_mean_flagged"] - 0.004) < 1e-12        # no own baseline: falls back to the market's
+
+
+def test_z_cutoff_default_is_six_and_survives_save_and_bad_values(tmp_path):
+    import yaml, pytest
+    from patternlab.config import z_cutoff_for, save_config, validate_config, ConfigError, read_raw_config
+    base = read_raw_config("config.yaml")
+    assert z_cutoff_for({}) == 6.0
+    cfg = dict(base, z_cutoff=5.0)
+    p = tmp_path / "c.yaml"
+    save_config(cfg, str(p))
+    assert yaml.safe_load(p.read_text())["z_cutoff"] == 5.0
+    with pytest.raises(ConfigError):
+        validate_config(dict(base, z_cutoff=0))

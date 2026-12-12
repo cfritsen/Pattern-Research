@@ -2,11 +2,11 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from patternlab.config import load_config, ensure_dirs, manifest_path, cost_for
+from patternlab.config import load_config, ensure_dirs, manifest_path, cost_for, z_cutoff_for
 from patternlab.universe_fetch import get_universe
 from patternlab.buckets import CATEGORICAL, MARKET_LEVEL
 from patternlab.search import load_panel, build_buckets
-from patternlab.stats import benjamini_hochberg
+from patternlab.stats import benjamini_hochberg, calibrated_z
 from patternlab.db import connect, insert_run, get_or_create_pattern, insert_result
 from patternlab.parallel import run_search
 
@@ -69,6 +69,10 @@ def main() -> None:
         # Cost filter: a result whose Edge is within the trading cost cannot pass, bullish or bearish.
         cost = cost_for(cfg)
         passed = benjamini_hochberg(pv, q=0.05) & (df.loc[disc_mask, "effect"].abs().to_numpy() > cost)
+        # Calibrated cutoff (BF-13): the bootstrap p-values are over-confident, so a pattern must also
+        # clear a z-score cutoff set from shuffled-data runs.
+        z = calibrated_z(df.loc[disc_mask, "ci_low"].to_numpy(), df.loc[disc_mask, "ci_high"].to_numpy())
+        passed = passed & (np.abs(z) >= z_cutoff_for(cfg))
         df.loc[disc_mask, "passed"] = passed.astype(int)
         pass_map = dict(zip(df.loc[disc_mask, "pattern_id"], passed))
         df.loc[~disc_mask, "passed"] = df.loc[~disc_mask, "pattern_id"].map(pass_map).fillna(0).astype(int)

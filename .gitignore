@@ -9,3 +9,5 @@ reports/
 *.db
 .pytest_cache/
 *.egg-info/
+dist/
+build/

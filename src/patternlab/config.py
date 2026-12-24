@@ -124,7 +124,8 @@ def save_config(cfg: dict, path: str | None = None) -> None:
         ordered["z_cutoff"] = cfg["z_cutoff"]
     if "signal_z_cutoff" in cfg:
         ordered["signal_z_cutoff"] = cfg["signal_z_cutoff"]
-    for key in ("risk_per_trade_pct", "max_open_risk_pct", "watchlist_stop_atr", "target_r_multiple"):
+    for key in ("risk_per_trade_pct", "max_open_risk_pct", "watchlist_stop_atr", "target_r_multiple",
+                "auto_update_enabled", "auto_update_time", "auto_update_sp500", "auto_update_sp400", "auto_update_sp600"):
         if key in cfg:
             ordered[key] = cfg[key]
     if "signal_pool_z_cutoff" in cfg:
@@ -156,6 +157,14 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
 
     if "z_cutoff" in cfg and (not isinstance(cfg["z_cutoff"], (int, float)) or cfg["z_cutoff"] <= 0):
         errors.append(f"z_cutoff={cfg['z_cutoff']!r} must be a positive number.")
+
+    if "auto_update_time" in cfg:
+        import re as _re
+        if not isinstance(cfg["auto_update_time"], str) or not _re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", cfg["auto_update_time"].strip()):
+            errors.append(f"auto_update_time={cfg['auto_update_time']!r} must be a time as HH:MM (24-hour), for example 14:00.")
+    for key in ("auto_update_enabled", "auto_update_sp500", "auto_update_sp400", "auto_update_sp600"):
+        if key in cfg and not isinstance(cfg[key], bool):
+            errors.append(f"{key}={cfg[key]!r} must be true or false.")
 
     if "watchlist_stop_atr" in cfg and (not isinstance(cfg["watchlist_stop_atr"], (int, float)) or isinstance(cfg["watchlist_stop_atr"], bool)
                                         or not 0 < cfg["watchlist_stop_atr"] <= 20):

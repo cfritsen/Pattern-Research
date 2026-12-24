@@ -204,6 +204,7 @@
     <div id="dashboardRow">
       <div id="dashboardLeft">
         <h1>Dashboard</h1>
+        <div id="schedulerLine" class="textMuted"></div>
         <div id="discoveryBanner" class="note"></div>
         <div id="jobProgress"></div>
         <div class="sectionBox" id="queueBox">
@@ -1616,6 +1617,24 @@ function tlExport(fmt) {
 }
 document.getElementById('tlExportCsv').addEventListener('click', () => tlExport('csv'));
 document.getElementById('tlExportXlsx').addEventListener('click', () => tlExport('xlsx'));
+
+// Daily update schedule line on the Dashboard
+async function loadSchedulerLine() {
+  const el = document.getElementById('schedulerLine');
+  try {
+    const s = await (await fetch('/api/scheduler')).json();
+    if (!s.enabled) { el.textContent = 'Daily price update: off (Settings).'; return; }
+    const next = new Date(s.next_run);
+    const nextTxt = next.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    let state = '';
+    if (s.phase === 'queued') state = ' Updating now.';
+    else if (s.phase === 'waiting_retry') state = ` Last attempt failed for ${s.failed.join(', ')}; retrying (attempt ${s.attempts} of 4).`;
+    else if (s.done && s.failed && s.failed.length) state = ` Gave up on ${s.failed.join(', ')}.`;
+    el.textContent = `Daily price update at ${s.time}: next ${nextTxt}.${state}` + (s.recent_log.length ? ` Last event: ${s.recent_log[s.recent_log.length - 1]}` : '');
+  } catch (e) { el.textContent = ''; }
+}
+loadSchedulerLine();
+setInterval(loadSchedulerLine, 60000);
 
 // ========================================================================
 // Recent close on Watchlist cards

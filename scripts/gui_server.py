@@ -56,6 +56,14 @@ FIELD_METADATA = [
      "help": "Same, for mid-cap stocks (wider spreads, so a higher default)."},
     {"key": "cost_sp600", "label": "Trading cost: S&P 600", "type": "number", "min": 0, "step": 0.0001,
      "help": "Same, for small-cap stocks (widest spreads, so the highest default)."},
+    {"key": "auto_update_enabled", "label": "Daily price update", "type": "boolean",
+     "help": "Update prices and features automatically once a weekday while the program is running. If the PC was off at the scheduled time, the update runs once when the program next starts."},
+    {"key": "auto_update_time", "label": "Daily update time (HH:MM)", "type": "string",
+     "help": "24-hour time on this PC's clock, for example 14:00. Default 14:00 (after the US market closes at 1:00 PM Pacific)."},
+    {"key": "auto_update_sp500", "label": "Daily update: S&P 500", "type": "boolean",
+     "help": "Indices are queued in this order: S&P 500, then S&P 400, then S&P 600."},
+    {"key": "auto_update_sp400", "label": "Daily update: S&P 400", "type": "boolean", "help": "Mid caps."},
+    {"key": "auto_update_sp600", "label": "Daily update: S&P 600", "type": "boolean", "help": "Small caps."},
     {"key": "risk_per_trade_pct", "label": "Trade Log: risk per trade (%)", "type": "number", "min": 0.01, "max": 100, "step": 0.1,
      "help": "Percent of Account Value one trade may risk (shares x distance to the stop). The Trade Log warns before recording a trade above it; you can still record it after confirming."},
     {"key": "watchlist_stop_atr", "label": "Default stop distance (ATR)", "type": "number", "min": 0.1, "max": 20, "step": 0.1,
@@ -166,6 +174,10 @@ def api_get_config():
     cfg.setdefault("max_open_risk_pct", DEFAULT_MAX_OPEN_RISK_PCT)
     cfg.setdefault("watchlist_stop_atr", DEFAULT_WATCHLIST_STOP_ATR)
     cfg.setdefault("target_r_multiple", DEFAULT_TARGET_R)
+    cfg.setdefault("auto_update_enabled", True)
+    cfg.setdefault("auto_update_time", "14:00")
+    for _i in ("sp500", "sp400", "sp600"):
+        cfg.setdefault(f"auto_update_{_i}", True)
     feature_meta = [{"key": f, "label": FEATURE_INFO[f][0] if f in FEATURE_INFO else f.capitalize()}
                     for f in ALL_FEATURES]
     return jsonify({"config": cfg, "fields": meta, "errors": errors, "all_features": feature_meta})
@@ -458,6 +470,13 @@ def api_trade_defaults():
     return jsonify({"atr": r["atr"], "close": r["close"], "date": r["date"]} if r else {"atr": None})
 
 
+@app.get("/api/scheduler")
+def api_scheduler():
+    """The daily update schedule: settings, the next run, how the current slot is going, the last log lines."""
+    from patternlab import scheduler
+    return jsonify(scheduler.get().status(datetime.now().astimezone()))
+
+
 @app.get("/api/recent-closes")
 def api_recent_closes():
     """Last stored close and its date for each ticker (Watchlist cards)."""
@@ -534,4 +553,5 @@ if __name__ == "__main__":
     # thread is running; use_reloader=False so an in-progress job isn't
     # lost if the dev-reloader restarts the process (e.g. editing a .py
     # file while a 20+ minute job is running).
-    app.run(port=5151, debug=True, threaded=True, use_reloader=False)
+    # Flask debug mode (an interactive debugger that can run code) is OFF unless PATTERNLAB_DEBUG=1 is set.
+    app.run(port=5151, debug=os.environ.get("PATTERNLAB_DEBUG") == "1", threaded=True, use_reloader=False)

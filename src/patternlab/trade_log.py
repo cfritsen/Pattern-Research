@@ -109,6 +109,69 @@ def backup_if_due(cfg: dict, today: _date | None = None) -> Path | None:
     return target
 
 
+# ----------------------------------------------------------------------------
+# schema versions (owner, 2026-12-22: an app update must never erase or break the user's data)
+# ----------------------------------------------------------------------------
+# MIGRATIONS[n-1] takes the database from version n-1 to n. NEVER edit or reorder an entry that has shipped:
+# add a new one at the end. Version 1 is the original schema (CREATE ... IF NOT EXISTS, so a database made
+# before versions existed, which reports version 0, is adopted unchanged). The database file is never
+# deleted or recreated by the app; a copy is made before any upgrade; a database newer than this app is refused.
+SNAPSHOT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS watchlist_snapshot_runs (
+    index_name TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    run_id INTEGER,
+    row_count INTEGER NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (index_name, snapshot_date)
+);
+CREATE TABLE IF NOT EXISTS watchlist_snapshots (
+    index_name TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    pattern_id INTEGER NOT NULL,
+    view TEXT NOT NULL,
+    direction TEXT,
+    market_edge REAL,
+    historical_return REAL,
+    return_source TEXT,
+    reference_close REAL,
+    run_id INTEGER,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (index_name, snapshot_date, ticker, pattern_id, view)
+);
+"""
+MIGRATIONS = [SCHEMA, SNAPSHOT_SCHEMA]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaTooNew(TradeLogError):
+    """user_data.db was written by a newer version of the app; this older one must not touch it."""
+
+
+def migrate(conn: sqlite3.Connection, path: Path | None = None) -> int:
+    """Bring the database to SCHEMA_VERSION. Returns the version it started at."""
+    start = conn.execute("PRAGMA user_version").fetchone()[0]
+    if start > SCHEMA_VERSION:
+        raise SchemaTooNew(f"{DB_NAME} is from a newer version of this app (schema {start}; this app knows "
+                           f"{SCHEMA_VERSION}). Update the app; nothing was changed.")
+    if start < SCHEMA_VERSION:
+        has_data = conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] > 0
+        if has_data and path is not None:
+            copy = path.parent / "backups" / f"user_data_before_v{SCHEMA_VERSION}.db"
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if not copy.exists():
+                d = sqlite3.connect(copy)
+                try:
+                    conn.backup(d)
+                finally:
+                    d.close()
+        for n in range(start, SCHEMA_VERSION):
+            conn.executescript(MIGRATIONS[n])        # each step is idempotent DDL
+            conn.execute(f"PRAGMA user_version = {n + 1}")
+    return start
+
+
 def connect_user(cfg: dict) -> sqlite3.Connection:
     path = db_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +179,11 @@ def connect_user(cfg: dict) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(SCHEMA)
+    try:
+        migrate(conn, path)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 

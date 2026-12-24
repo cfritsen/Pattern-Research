@@ -120,6 +120,7 @@
     font-family:var(--font-sans);letter-spacing:0.02em}
   .watchlistCard .return{font-size:0.95em;margin-top:3px;font-family:var(--font-mono);color:var(--text)}
   .watchlistCard .extra{color:var(--text-faint);font-size:0.75em;margin-top:3px;font-family:var(--font-sans)}
+  .watchlistCard .wlWarn{color:var(--negative);font-weight:600}
 
   .badge{display:inline-block;font-size:0.72em;letter-spacing:0.02em;padding:2px 8px;border-radius:0;
     font-family:var(--font-sans);border:1px solid var(--border);background:var(--elevated);color:var(--text-muted)}
@@ -162,6 +163,18 @@
   .changeNegative{color:var(--negative)}
   .regimeWarn{color:var(--accent)}
   .watchlistVertical{display:flex;flex-direction:column;gap:0.7em}
+  .tlSummary{display:flex;gap:1.2em;flex-wrap:wrap;margin:0.75em 0}
+  .tlStat{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);padding:0.6em 1em;min-width:150px}
+  .tlStat .lbl{color:var(--text-muted);font-size:0.78em;font-family:var(--font-sans)}
+  .tlStat .val{font-family:var(--font-mono);font-size:1.15em;color:var(--text)}
+  #tlForm{background:var(--surface);border:1px solid var(--border);padding:0.8em 1em;margin:0.75em 0;display:none}
+  #tlForm .tlFields{display:flex;gap:0.8em;flex-wrap:wrap;align-items:flex-end}
+  #tlForm label{display:flex;flex-direction:column;font-size:0.8em;color:var(--text-muted);font-family:var(--font-sans)}
+  #tlForm input,#tlForm select{min-width:110px;max-width:200px}
+  #tlError{color:var(--negative);margin-left:0.8em;font-family:var(--font-sans);font-size:0.85em}
+  .tlAct{margin-right:4px;font-size:0.85em}
+  .cardPrice{margin-left:0.6em;font-weight:600;font-size:0.95em}
+  .recentClose{margin-top:3px;font-family:var(--font-mono);font-size:0.8em;color:var(--text-muted)}
 </style>
 </head>
 <body>
@@ -176,6 +189,7 @@
   </div>
   <div class="navDivider"></div>
   <a class="navItem" data-page="watchlist-full">Watchlist</a>
+  <a class="navItem" data-page="trade-log">Trade Log</a>
   <div class="navDivider"></div>
   <a class="navItem" data-page="market-research">Market Research</a>
   <a class="navItem" data-page="stock-research">Stock Research</a>
@@ -271,6 +285,10 @@
       <button id="srViewToggle" type="button">View: All Data</button>
       <span id="srStatus"></span>
     </div>
+    <div class="controls">
+      <h2 id="srHeader" style="margin:0"></h2>
+      <button id="srRecordTrade" type="button" style="display:none">Record Trade</button>
+    </div>
     <div id="srBaselineDisplay" class="textMuted"></div>
 
     <div>
@@ -330,13 +348,39 @@
     </div>
   </div>
 
+  <div id="page-trade-log" class="page">
+    <h1>Trade Log</h1>
+    <div class="note"><b>Your own record of planned and taken trades. It does not place orders, and it is not investment advice.</b> Account Value comes from the ledger plus realized results; open trades are counted at cost. Recent close is the last stored daily close, with its date: it is only as current as your last price update. Risk limits and position sizing are not part of this version yet.</div>
+    <div id="tlSummary" class="tlSummary"></div>
+    <div class="controls">
+      <button id="tlAddTrade" type="button">Add Trade</button>
+      <button id="tlAddLedger" type="button">Add Ledger Entry</button>
+      <span id="tlStatus" class="textMuted"></span>
+    </div>
+    <div id="tlForm"></div>
+    <div>
+      <button class="tabBtn active" data-tltab="current">Current Trades</button>
+      <button class="tabBtn" data-tltab="history">History</button>
+      <button class="tabBtn" data-tltab="ledger">Ledger</button>
+    </div>
+    <div class="controls">
+      <span class="textMuted">Export this tab:</span>
+      <button id="tlExportCsv" type="button">.csv</button>
+      <button id="tlExportXlsx" type="button">.xlsx</button>
+    </div>
+    <div id="tlTable"></div>
+  </div>
+
   <div id="page-watchlist-full" class="page">
     <h1>Watchlist</h1>
     <div class="note"><b>This report shows historical statistical patterns in price data. It is descriptive research, not investment advice, and not a recommendation to buy or sell any security.</b></div>
     <div class="controls">
-      <label title="Patterns whose Edge is above the market average"><input id="wlBullish" type="checkbox" checked> Bullish</label>
-      <label title="Patterns whose Edge is below the market average"><input id="wlBearish" type="checkbox" checked> Bearish</label>
-      <span class="textMuted">Cards are ordered by the size of the historical return, up or down. The Bullish and Bearish boxes also filter the dashboard's Watchlist.</span>
+      <button id="wlAccountToggle" type="button">View: All Stocks</button>
+      <span id="wlPriceDate" class="textMuted"></span>
+      <span id="wlAccountNote" class="textMuted"></span>
+    </div>
+    <div class="controls">
+      <span class="textMuted">Cards are bullish matches, ordered by the pattern's market-wide Edge. Bearish patterns (those that lag the market) show as Warnings; a stock whose strongest warning is larger than its best bullish pattern is hidden.</span>
     </div>
     <div id="wlFullStatus" class="textMuted"></div>
     <div id="wlFullCards" class="watchlistGrid"></div>
@@ -378,6 +422,8 @@ function parsePatternParamsFromHash() {
 function handleHashChange() {
   const page = (window.location.hash.slice(1) || 'dashboard').split('?')[0];
   showPage(page);
+  if (page === 'trade-log') tlLoad();
+  if (page === 'watchlist-full' && wlAccountMode) renderFullWatchlist();
   if (page === 'stock-research') {
     const t = parseTickerFromHash();
     if (t && t !== srTicker) srSearch(t);
@@ -1168,37 +1214,50 @@ async function loadWatchlist() {
   renderFullWatchlist();
 }
 
-// A match is bullish or bearish by its pattern's Edge (above or below the market average),
-// not by the sign of the raw return. Cards are ordered by the absolute historical return, so
-// 1%, -0.93% and 0.8% come out in that order.
-function watchlistVisible(m) {
-  const bearish = m.direction === 'bearish';
-  return bearish ? document.getElementById('wlBearish').checked : document.getElementById('wlBullish').checked;
-}
-
+// The Watchlist is a bullish tool (owner decision 2026-12-15). "Bullish" and "bearish" are both relative to the
+// market (the Edge is the excess over beta times the market), and the bearish patterns do not fall in absolute
+// terms, so they are not shown as candidates. A ticker is listed only through its bullish patterns; its
+// bearish patterns appear as Warnings on its card. A ticker is HIDDEN when its strongest warning is larger than
+// its primary bullish pattern (both measured by the market-wide Edge net of cost). Cards are ordered by the
+// primary pattern's market-wide Edge; the stock's own return only breaks ties.
 function buildWatchlistGroups(matches) {
-  const byTicker = {};
-  for (const m of matches.filter(watchlistVisible)) {
-    (byTicker[m.ticker] = byTicker[m.ticker] || []).push(m);
-  }
   const absRet = m => Math.abs(m.historical_return);
-  return Object.keys(byTicker).sort((a, b) => {
-    const topA = Math.max(...byTicker[a].map(absRet));
-    const topB = Math.max(...byTicker[b].map(absRet));
-    return topB - topA;
-  }).map(t => {
-    const group = byTicker[t].slice().sort((a, b) => absRet(b) - absRet(a));
-    return { ticker: t, top: group[0], extra: group.length - 1 };
-  });
+  const absEdge = m => Math.abs(m.market_edge ?? m.historical_return);
+  const cmp = (x, y) => (absEdge(y) - absEdge(x)) || (absRet(y) - absRet(x));
+  const byTicker = {};
+  for (const m of matches) (byTicker[m.ticker] = byTicker[m.ticker] || []).push(m);
+  const groups = [];
+  for (const t of Object.keys(byTicker)) {
+    const all = byTicker[t].slice().sort(cmp);
+    const bullish = all.filter(m => m.direction !== 'bearish');
+    if (!bullish.length) continue;                                   // bearish only: not a candidate
+    const top = bullish[0];
+    // Each pattern counts once (the All Data and Index-Only rows of one pattern are not two matches).
+    // Every pattern already passed the net-of-cost rule upstream, so there is no extra size floor.
+    const seen = new Set([top.pattern_id]);
+    const agree = new Set(), oppose = new Map();
+    for (const m of all) {
+      if (seen.has(m.pattern_id)) continue;
+      if (m.direction === 'bearish') { if (!oppose.has(m.pattern_id)) oppose.set(m.pattern_id, m); }
+      else { agree.add(m.pattern_id); seen.add(m.pattern_id); }
+    }
+    const warnings = [...oppose.values()];
+    if (warnings.some(w => absEdge(w) > absEdge(top))) continue;     // a warning outweighs the primary: hidden
+    groups.push({ ticker: t, top, extra: agree.size, warnings });
+  }
+  return groups.sort((a, b) => cmp(a.top, b.top));
 }
 
-function watchlistCardHtml(entry) {
+function watchlistCardHtml(entry, acct) {
   const sourceNote = entry.top.return_source === 'stock' ? 'stock history' : 'market-wide';
   return `<a class="watchlistCard" href="#stock-research?ticker=${entry.ticker}" style="text-decoration:none;color:inherit;display:block">
-    <div class="ticker">${entry.ticker}</div>
-    <div class="badge">${entry.top.badge}${entry.top.direction === 'bearish' ? ' <span class="textFaint">\u00B7 bearish</span>' : ''}</div>
+    <div class="ticker">${entry.ticker}<span class="cardPrice" data-ticker="${entry.ticker}"></span></div>
+    <div class="badge">${entry.top.badge}</div>
     <div class="return">${fmtPctColored(entry.top.historical_return)} historical return <span class="textFaint">(${sourceNote})</span></div>
+    <div class="textFaint">Market-wide edge ${fmtPctColored(entry.top.market_edge)}</div>
+    ${acct && acct.fits ? `<div class="recentClose" style="color:var(--text)">Up to ${acct.shares} sh &middot; cost ${fmtMoney(acct.cost)} &middot; risk ${fmtMoney(acct.risk)} <span class="textFaint">(stop ${acct.stop.toFixed(2)})</span></div>` : ''}
     ${entry.extra > 0 ? `<div class="extra">+${entry.extra} more match${entry.extra === 1 ? '' : 'es'}</div>` : ''}
+    ${entry.warnings.length > 0 ? `<div class="extra wlWarn" title="${entry.warnings.map(w => `${w.badge} (${w.direction}, market-wide edge ${(w.market_edge * 100).toFixed(2)}%)`).join('&#10;').replace(/"/g, '&quot;')}">\u26A0 ${entry.warnings.length} Warning${entry.warnings.length === 1 ? '' : 's'}</div>` : ''}
   </a>`;
 }
 
@@ -1214,22 +1273,374 @@ function renderWatchlist() {
   const top10 = groups.slice(0, 10);
   status.textContent = `Top ${top10.length} of ${groups.length} tickers`;
   container.innerHTML = top10.map(watchlistCardHtml).join('');
+  fillRecentCloses(container, status);
 }
 
-document.getElementById('wlBullish').addEventListener('change', () => { renderWatchlist(); renderFullWatchlist(); });
-document.getElementById('wlBearish').addEventListener('change', () => { renderWatchlist(); renderFullWatchlist(); });
 
-function renderFullWatchlist() {
+// Account Filter (Watchlist page only; the Dashboard's top 10 is unchanged). There are no signals, so each stock's
+// risk is assessed from its ATR with an assumed stop (Settings: Watchlist Account Filter). Nothing here is a trade
+// plan: it shows what the account's limits would allow right now.
+let wlAccountMode = false;
+document.getElementById('wlAccountToggle').addEventListener('click', () => {
+  wlAccountMode = !wlAccountMode;
+  document.getElementById('wlAccountToggle').textContent = wlAccountMode ? 'View: Account Filter' : 'View: All Stocks';
+  renderFullWatchlist();
+});
+
+async function renderFullWatchlist() {
   const status = document.getElementById('wlFullStatus');
   const container = document.getElementById('wlFullCards');
+  const note = document.getElementById('wlAccountNote');
+  note.textContent = '';
   const groups = buildWatchlistGroups(lastWatchlistMatches);
   if (!groups.length) {
     status.textContent = '';
     container.innerHTML = '<p class="placeholder">No current matches.</p>';
     return;
   }
-  status.textContent = `${groups.length} tickers currently matching a historical pattern`;
-  container.innerHTML = groups.map(watchlistCardHtml).join('');
+  let shown = groups, assess = null;
+  if (wlAccountMode) {
+    try {
+      const res = await fetch(`/api/watchlist-account?index=${encodeURIComponent(currentIndex)}&tickers=${encodeURIComponent(groups.map(g => g.ticker).join(','))}`);
+      assess = await res.json();
+      if (!res.ok) throw new Error(assess.error || 'request failed');
+    } catch (e) {
+      status.textContent = 'Account Filter unavailable: ' + e.message;
+      assess = null;
+    }
+  }
+  if (assess) {
+    const a = assess.account;
+    if (a.account_value <= 0) {
+      note.textContent = 'Account Value is $0 or less, so the filter cannot apply. Add a deposit in the Trade Log. Showing all stocks.';
+    } else {
+      shown = groups.filter(g => (assess.stocks[g.ticker] || {}).fits !== false);
+      const hidden = {};
+      for (const g of groups) {
+        const s = assess.stocks[g.ticker];
+        if (s && s.fits === false) hidden[s.reason] = (hidden[s.reason] || 0) + 1;
+      }
+      const why = Object.entries(hidden).map(([r, n]) => `${n}: ${r}`).join('; ');
+      note.textContent = `Stop assumed at ${assess.stop_atr} ATR below the recent close. Per-trade budget ${fmtMoney(a.per_trade_cap)}, room under max open risk ${fmtMoney(a.headroom)}, Available Cash ${fmtMoney(a.available_cash)}.`
+        + (why ? ` Hidden (${groups.length - shown.length}) -- ${why}.` : '');
+    }
+  }
+  status.textContent = assess && assess.account.account_value > 0
+    ? `${shown.length} of ${groups.length} matching tickers fit the account`
+    : `${groups.length} tickers currently matching a historical pattern`;
+  container.innerHTML = shown.length
+    ? shown.map(g => watchlistCardHtml(g, assess && assess.stocks[g.ticker])).join('')
+    : '<p class="placeholder">No matching stock fits the account right now.</p>';
+  fillRecentCloses(container, document.getElementById('wlPriceDate'));
+}
+
+// ========================================================================
+// Trade Log page (backend: trade_log.py, data/user_data.db)
+// ========================================================================
+let tlState = null;
+let tlTab = 'current';
+
+function tlEsc(v) {
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function fmtMoney(v) {
+  if (v === null || v === undefined) return '--';
+  return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtPrice(v) { return (v === null || v === undefined) ? '--' : v.toFixed(2); }
+function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+async function tlLoad() {
+  const res = await fetch('/api/trade-log');
+  tlState = await res.json();
+  tlRender();
+  if (tlPrefill) {                       // arrived from Stock Research: Record Trade
+    const pre = tlPrefill;
+    tlPrefill = null;
+    tlOpenAddTrade(pre);
+  }
+}
+
+async function tlPost(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const data = await res.json();
+  if (res.status === 409 && data.limit_warnings) {
+    // Nothing was saved. The app records trades, it does not make them, so the user decides.
+    const ok = confirm('This trade breaks your limits:\n\n- ' + data.limit_warnings.join('\n- ') + '\n\nRecord it anyway?');
+    if (!ok) return false;
+    return tlPost(url, { ...(body || {}), confirm_limits: true });
+  }
+  if (!res.ok) { document.getElementById('tlError').textContent = data.error || 'Request failed'; return false; }
+  tlState = data;
+  tlCloseForm();
+  tlRender();
+  return true;
+}
+
+function tlRender() {
+  if (!tlState) return;
+  const a = tlState.account;
+  const stat = (l, v) => `<div class="tlStat"><div class="lbl">${l}</div><div class="val">${v}</div></div>`;
+  document.getElementById('tlSummary').innerHTML =
+    stat('Account Value', fmtMoney(a.account_value)) + stat('Available Cash', fmtMoney(a.available_cash)) +
+    stat(`Open at cost (${a.n_open})`, fmtMoney(a.open_cost)) + stat(`Pending reserved (${a.n_pending})`, fmtMoney(a.pending_reserved)) +
+    stat(`Open risk (limit ${tlState.limits.max_open_pct}%)`, `${fmtMoney(a.open_risk)}${a.open_risk_pct === null ? '' : ` <span class="textFaint">${(a.open_risk_pct * 100).toFixed(2)}%</span>`}`) +
+    stat('Realized P&L', fmtMoney(a.realized_pnl));
+  document.getElementById('tlStatus').textContent = a.unmeasured ? `${a.unmeasured} trade${a.unmeasured === 1 ? ' has' : 's have'} no stop, so ${a.unmeasured === 1 ? 'its' : 'their'} risk is not counted.` : '';
+  document.querySelectorAll('.tabBtn[data-tltab]').forEach(b => b.classList.toggle('active', b.dataset.tltab === tlTab));
+  const box = document.getElementById('tlTable');
+  if (tlTab === 'ledger') { box.innerHTML = tlLedgerHtml(); return; }
+  const keep = tlTab === 'current' ? ['planned', 'open'] : ['closed', 'cancelled'];
+  const rows = tlState.trades.filter(t => keep.includes(t.status));
+  if (!rows.length) { box.innerHTML = `<p class="placeholder">${tlTab === 'current' ? 'No current trades.' : 'No closed or cancelled trades.'}</p>`; return; }
+  box.innerHTML = tlTab === 'current' ? tlCurrentHtml(rows) : tlHistoryHtml(rows);
+}
+
+function tlRiskCell(t) {
+  if (t.stop === null) return '--';
+  const shares = t.status === 'planned' ? t.planned_shares : t.remaining_shares;
+  const price = t.status === 'planned' ? t.pending_price : t.entry_price;
+  const per = t.side === 'long' ? price - t.stop : t.stop - price;
+  const risk = shares * Math.max(per, 0);
+  const pct = tlState.account.account_value > 0 ? ` <span class="textFaint">${(risk / tlState.account.account_value * 100).toFixed(2)}%</span>` : '';
+  return fmtMoney(risk) + pct;
+}
+
+function tlCloseCell(t) {
+  const rc = t.recent_close;
+  return rc ? `${fmtPrice(rc.close)} <span class="textFaint">${rc.date}</span>` : '--';
+}
+
+function tlCurrentHtml(rows) {
+  const head = ['Ticker', 'Side', 'Status', 'Shares', 'Pending / Entry', 'Stop', 'Target', 'Risk', 'Recent Close', 'Notes', ''];
+  const body = rows.map(t => {
+    const planned = t.status === 'planned';
+    const shares = planned ? t.planned_shares : `${t.remaining_shares} of ${t.shares}`;
+    const price = planned ? `${fmtPrice(t.pending_price)} (pending)` : `${fmtPrice(t.entry_price)} <span class="textFaint">${t.entry_date}</span>`;
+    const acts = (planned
+      ? `<button class="tlAct" data-act="fill" data-id="${t.id}">Fill</button><button class="tlAct" data-act="cancel" data-id="${t.id}">Cancel</button>`
+      : `<button class="tlAct" data-act="exit" data-id="${t.id}">Add Exit</button>`)
+      + `<button class="tlAct" data-act="edit" data-id="${t.id}">Edit</button>`;
+    const exits = t.exits.length ? `<div class="textFaint">exits: ${t.exits.map(e => `${e.shares} @ ${fmtPrice(e.price)} (${e.date})`).join('; ')}</div>` : '';
+    return `<tr><td>${tlEsc(t.ticker)}</td><td>${t.side}</td><td>${t.status === 'planned' ? 'Pending' : 'Open'}</td>
+      <td>${shares}</td><td>${price}${exits}</td><td>${fmtPrice(t.stop)}</td><td>${fmtPrice(t.target)}</td><td>${tlRiskCell(t)}</td><td>${tlCloseCell(t)}</td>
+      <td style="text-align:left">${tlEsc(t.notes)}</td><td style="white-space:nowrap">${acts}</td></tr>`;
+  }).join('');
+  return `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function tlHistoryHtml(rows) {
+  const head = ['Ticker', 'Side', 'Status', 'Shares', 'Entry', 'Exits', 'Closed', 'Fees', 'P&L', 'Return', 'Notes', ''];
+  const body = rows.map(t => {
+    const cancelled = t.status === 'cancelled';
+    const exits = t.exits.map(e => `${e.shares} @ ${fmtPrice(e.price)} (${e.date})`).join('<br>') || '--';
+    const cls = t.realized_pnl > 0 ? 'changePositive' : (t.realized_pnl < 0 ? 'changeNegative' : '');
+    return `<tr><td>${tlEsc(t.ticker)}</td><td>${t.side}</td><td>${cancelled ? 'Cancelled' : 'Closed'}</td>
+      <td>${cancelled ? t.planned_shares : t.shares}</td>
+      <td>${cancelled ? '--' : `${fmtPrice(t.entry_price)} <span class="textFaint">${t.entry_date}</span>`}</td><td>${exits}</td>
+      <td>${cancelled ? '--' : t.closed_at}</td><td>${cancelled ? '--' : fmtMoney(t.fees)}</td>
+      <td class="${cls}">${cancelled ? '--' : fmtMoney(t.realized_pnl)}</td><td class="${cls}">${cancelled || t.return_pct === null ? '--' : fmtPct(t.return_pct)}</td>
+      <td style="text-align:left">${tlEsc(t.notes)}</td>
+      <td>${cancelled ? '' : `<button class="tlAct" data-act="edit" data-id="${t.id}">Edit</button>`}</td></tr>`;
+  }).join('');
+  return `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function tlLedgerHtml() {
+  if (!tlState.ledger.length) return '<p class="placeholder">No ledger entries. Start with a deposit for your starting balance.</p>';
+  const body = tlState.ledger.map(l => `<tr><td>${l.date}</td><td>${l.kind}</td><td>${fmtMoney(l.amount)}</td><td style="text-align:left">${tlEsc(l.note)}</td></tr>`).join('');
+  return `<table><thead><tr><th>Date</th><th>Kind</th><th>Amount</th><th>Note</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+// One shared form. fields: [{key, label, type, value, options}]
+function tlOpenForm(title, fields, submitLabel, onSubmit) {
+  const f = document.getElementById('tlForm');
+  f.style.display = 'block';
+  f.innerHTML = `<b>${tlEsc(title)}</b><div class="tlFields" style="margin-top:0.6em">` + fields.map(x => {
+    const v = x.value === null || x.value === undefined ? '' : x.value;
+    const input = x.type === 'select'
+      ? `<select data-k="${x.key}">${x.options.map(o => `<option value="${tlEsc(o)}"${o === v ? ' selected' : ''}>${tlEsc(o)}</option>`).join('')}</select>`
+      : `<input data-k="${x.key}" type="${x.type || 'text'}" step="any" value="${tlEsc(v)}"${x.type === 'text' || !x.type ? ' style="min-width:220px"' : ''}>`;
+    return `<label>${tlEsc(x.label)}${input}</label>`;
+  }).join('') + `</div><div class="controls"><button id="tlSubmit" type="button">${tlEsc(submitLabel)}</button><button id="tlCancelForm" type="button">Close</button><span id="tlError"></span></div>`;
+  document.getElementById('tlCancelForm').addEventListener('click', tlCloseForm);
+  tlSizingHint(f);
+  document.getElementById('tlSubmit').addEventListener('click', () => {
+    const vals = {};
+    f.querySelectorAll('[data-k]').forEach(el => { vals[el.dataset.k] = el.value; });
+    document.getElementById('tlError').textContent = '';
+    onSubmit(vals);
+  });
+  f.scrollIntoView({ block: 'nearest' });
+}
+// Shows how many shares keep a trade inside the per-trade limit, from the price and stop typed in the form.
+// Only a hint; nothing is filled in or blocked.
+function tlSizingHint(f) {
+  const price = f.querySelector('[data-k="pending_price"],[data-k="entry_price"]');
+  const stop = f.querySelector('[data-k="stop"]');
+  if (!price || !stop) return;
+  let hint = f.querySelector('#tlHint');
+  if (!hint) { hint = document.createElement('div'); hint.id = 'tlHint'; hint.className = 'textMuted'; f.querySelector('.tlFields').after(hint); }
+  const upd = () => {
+    const p = parseFloat(price.value), s = parseFloat(stop.value);
+    const side = (f.querySelector('[data-k="side"]') || {}).value || 'long';
+    const a = tlState.account;
+    f._hintShares = null;
+    if (!(p > 0) || !(s > 0) || a.account_value <= 0) { hint.textContent = ''; return; }
+    const per = side === 'short' ? s - p : p - s;
+    if (per <= 0) { hint.textContent = 'Stop is not on the losing side of the price.'; return; }
+    const n = Math.floor(tlState.limits.per_trade_pct / 100 * a.account_value / per);
+    f._hintShares = n;
+    hint.textContent = `At ${tlState.limits.per_trade_pct}% risk per trade, up to ${n} share${n === 1 ? '' : 's'} (cost ${fmtMoney(n * p)}).`;
+  };
+  [price, stop, f.querySelector('[data-k="side"]')].forEach(el => el && el.addEventListener('input', upd));
+  f._hint = upd;
+  upd();
+}
+function tlCloseForm() { const f = document.getElementById('tlForm'); f.style.display = 'none'; f.innerHTML = ''; }
+
+function tlTradeFields(t) {
+  t = t || {};
+  return [
+    { key: 'ticker', label: 'Ticker', value: t.ticker || '' },
+    { key: 'side', label: 'Side', type: 'select', options: ['long', 'short'], value: t.side || 'long' },
+    { key: 'planned_shares', label: 'Planned shares', type: 'number', value: t.planned_shares },
+    { key: 'pending_price', label: 'Pending Price', type: 'number', value: t.pending_price },
+    { key: 'stop', label: 'Stop', type: 'number', value: t.stop },
+    { key: 'target', label: 'Target', type: 'number', value: t.target },
+    { key: 'notes', label: 'Notes', value: t.notes || '' },
+  ];
+}
+
+let tlPrefill = null;
+function tlOpenAddTrade(prefill) {
+  tlOpenForm('Add pending trade (cash is reserved at the Pending Price until it fills)', tlTradeFields(prefill), 'Add', v => {
+    v.index_name = currentIndex;
+    tlPost('/api/trade-log/trades', v);
+  });
+  tlSetupAutofill(document.getElementById('tlForm'));
+}
+
+// Autofill (new trades only): Stop = price -/+ (default stop ATR x the stock's ATR), Target = price +/- (target R x that
+// distance). A convention, not a signal. A field the user has typed in is never overwritten.
+function tlSetupAutofill(f) {
+  const q = k => f.querySelector(`[data-k="${k}"]`);
+  const ticker = q('ticker'), price = q('pending_price'), side = q('side'), stop = q('stop'), target = q('target'), shares = q('planned_shares');
+  if (!ticker || !stop || !target || !shares) return;
+  let atr = null;
+  const note = document.createElement('div');
+  note.className = 'textMuted';
+  f.querySelector('.tlFields').after(note);
+  [stop, target, shares].forEach(el => el.addEventListener('input', () => { el.dataset.dirty = '1'; }));
+  // Shares default to the sizing hint (what the per-trade limit allows); typing in the field stops it following.
+  const fillShares = () => { if (!shares.dataset.dirty && f._hintShares > 0) shares.value = f._hintShares; };
+  const fill = () => {
+    const p = parseFloat(price.value);
+    if (!(atr > 0) || !(p > 0)) return;
+    const d = tlState.defaults.stop_atr * atr, sgn = side.value === 'short' ? -1 : 1;
+    if (!stop.dataset.dirty) stop.value = (p - sgn * d).toFixed(2);
+    if (!target.dataset.dirty) target.value = (p + sgn * d * tlState.defaults.target_r).toFixed(2);
+    if (f._hint) f._hint();
+    fillShares();
+    note.textContent = `Stop and target autofilled: stop ${tlState.defaults.stop_atr} ATR from the price (ATR ${atr.toFixed(2)}), target ${tlState.defaults.target_r}R. Change them if you like.`;
+  };
+  const load = async () => {
+    const t = ticker.value.trim();
+    atr = null; note.textContent = '';
+    if (!t) return;
+    try {
+      const res = await fetch(`/api/trade-defaults?ticker=${encodeURIComponent(t)}&index=${encodeURIComponent(currentIndex)}`);
+      const d = await res.json();
+      if (ticker.value.trim() !== t) return;
+      atr = d.atr || null;
+      if (atr) fill(); else note.textContent = 'No ATR stored for this ticker: enter the stop and target yourself.';
+    } catch (e) { atr = null; }
+  };
+  ticker.addEventListener('change', load);
+  price.addEventListener('input', fill);
+  side.addEventListener('input', fill);
+  stop.addEventListener('input', fillShares);   // registered after the hint's own listener, so the hint is current
+  load();
+}
+document.getElementById('tlAddTrade').addEventListener('click', () => tlOpenAddTrade());
+document.getElementById('tlAddLedger').addEventListener('click', () => {
+  tlOpenForm('Ledger entry (an adjustment is signed and needs a note)', [
+    { key: 'date', label: 'Date', type: 'date', value: todayStr() },
+    { key: 'kind', label: 'Kind', type: 'select', options: ['deposit', 'withdrawal', 'adjustment'], value: 'deposit' },
+    { key: 'amount', label: 'Amount', type: 'number' },
+    { key: 'note', label: 'Note', value: '' },
+  ], 'Add', v => tlPost('/api/trade-log/ledger', v));
+});
+
+document.getElementById('tlTable').addEventListener('click', ev => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = parseInt(btn.dataset.id, 10);
+  const t = tlState.trades.find(x => x.id === id);
+  const act = btn.dataset.act;
+  if (act === 'cancel') {
+    if (confirm(`Cancel the pending ${t.ticker} trade? Its reserved cash is released.`)) tlPost(`/api/trade-log/trades/${id}/cancel`);
+  } else if (act === 'fill') {
+    tlOpenForm(`Fill ${t.ticker}: the real entry replaces the Pending Price`, [
+      { key: 'entry_date', label: 'Entry date', type: 'date', value: todayStr() },
+      { key: 'entry_price', label: 'Entry price', type: 'number', value: t.pending_price },
+      { key: 'shares', label: 'Shares', type: 'number', value: t.planned_shares },
+    ], 'Record fill', v => tlPost(`/api/trade-log/trades/${id}/fill`, v));
+  } else if (act === 'exit') {
+    tlOpenForm(`Add exit for ${t.ticker} (${t.remaining_shares} shares open)`, [
+      { key: 'date', label: 'Exit date', type: 'date', value: todayStr() },
+      { key: 'price', label: 'Exit price', type: 'number' },
+      { key: 'shares', label: 'Shares', type: 'number', value: t.remaining_shares },
+    ], 'Record exit', v => tlPost(`/api/trade-log/trades/${id}/exit`, v));
+  } else if (act === 'edit') {
+    const planned = t.status === 'planned';
+    const fields = planned ? tlTradeFields(t) : [
+      { key: 'entry_date', label: 'Entry date', type: 'date', value: t.entry_date },
+      { key: 'entry_price', label: 'Entry price', type: 'number', value: t.entry_price },
+      { key: 'shares', label: 'Shares', type: 'number', value: t.shares },
+      { key: 'stop', label: 'Stop', type: 'number', value: t.stop },
+      { key: 'target', label: 'Target', type: 'number', value: t.target },
+      { key: 'fees', label: 'Fees', type: 'number', value: t.fees },
+      { key: 'notes', label: 'Notes', value: t.notes || '' },
+    ];
+    tlOpenForm(`Edit ${t.ticker}`, fields, 'Save', v => tlPost(`/api/trade-log/trades/${id}/edit`, v));
+  }
+});
+
+document.querySelectorAll('.tabBtn[data-tltab]').forEach(btn => {
+  btn.addEventListener('click', () => { tlTab = btn.dataset.tltab; tlRender(); });
+});
+function tlExport(fmt) {
+  const what = tlTab === 'current' ? 'current' : tlTab;
+  window.location.href = `/api/trade-log/export?what=${what}&format=${fmt}`;
+}
+document.getElementById('tlExportCsv').addEventListener('click', () => tlExport('csv'));
+document.getElementById('tlExportXlsx').addEventListener('click', () => tlExport('xlsx'));
+
+// ========================================================================
+// Recent close on Watchlist cards
+// ========================================================================
+// Price next to the ticker, green or red by the day's move (the price only). One "Prices as of" date goes in dateEl
+// instead of a date on every card.
+async function fillRecentCloses(container, dateEl) {
+  const spans = [...container.querySelectorAll('.cardPrice[data-ticker]')];
+  if (!spans.length) return;
+  const tickers = [...new Set(spans.map(s => s.dataset.ticker))];
+  try {
+    const res = await fetch(`/api/recent-closes?index=${encodeURIComponent(currentIndex)}&tickers=${encodeURIComponent(tickers.join(','))}`);
+    const data = await res.json();
+    spans.forEach(s => {
+      const r = data[s.dataset.ticker];
+      s.textContent = r ? r.close.toFixed(2) : '';
+      s.className = 'cardPrice' + (r && r.change > 0 ? ' changePositive' : (r && r.change < 0 ? ' changeNegative' : ''));
+    });
+    if (dateEl) {
+      const dates = Object.values(data).map(r => r.date).sort();
+      const note = dates.length ? `Prices as of ${dates[dates.length - 1]}${dates[0] !== dates[dates.length - 1] ? ' (some stocks older)' : ''}` : '';
+      if (dateEl.id === 'watchlistStatus') dateEl.textContent += note ? ` \u00b7 ${note}` : '';
+      else dateEl.textContent = note;
+    }
+  } catch (e) { /* the card just shows no price */ }
 }
 
 // ========================================================================
@@ -1294,10 +1705,37 @@ async function srSearch(ticker) {
   srAllRows = await stockRes.json();
   srMatchRows = await matchRes.json();
   status.textContent = '';
+  srLoadRecentClose();
   srRenderMatching();
   srRenderStock();
   srRenderBaseline();
 }
+
+let srClose = null;
+async function srLoadRecentClose() {
+  const label = document.getElementById('srHeader');
+  const btn = document.getElementById('srRecordTrade');
+  srClose = null;
+  label.textContent = srTicker || '';
+  label.title = '';
+  btn.style.display = srTicker ? '' : 'none';
+  if (!srTicker) return;
+  const t = srTicker;
+  try {
+    const res = await fetch(`/api/recent-closes?index=${encodeURIComponent(currentIndex)}&tickers=${encodeURIComponent(t)}`);
+    const data = await res.json();
+    if (t !== srTicker) return;               // a newer search replaced this one
+    srClose = data[t] || null;
+  } catch (e) { srClose = null; }
+  const cls = srClose && srClose.change > 0 ? 'changePositive' : (srClose && srClose.change < 0 ? 'changeNegative' : '');
+  label.innerHTML = srClose ? `${t} <span class="${cls}">${srClose.close.toFixed(2)}</span>` : t;
+  label.title = srClose ? `Close as of ${srClose.date}` : 'No stored close for this ticker';
+}
+
+document.getElementById('srRecordTrade').addEventListener('click', () => {
+  tlPrefill = { ticker: srTicker, pending_price: srClose ? Number(srClose.close.toFixed(2)) : null };
+  window.location.hash = 'trade-log';
+});
 
 function srRenderBaseline() {
   const box = document.getElementById('srBaselineDisplay');

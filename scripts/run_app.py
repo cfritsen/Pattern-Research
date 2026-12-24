@@ -12,9 +12,13 @@ def start_server():
     app.run(host=HOST, port=PORT, debug=False, threaded=True, use_reloader=False)
 
 
-if __name__ == "__main__":
+def main():
     server_thread = threading.Thread(target=start_server, daemon=True)
     server_thread.start()
 
     webview.create_window("Pattern Research", f"http://{HOST}:{PORT}", width=1800, height=900)
     webview.start(debug=True)   # debug=True keeps the right-click Inspect option available
+
+
+if __name__ == "__main__":
+    main()

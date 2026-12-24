@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from patternlab.buckets import bucket_feature
 from patternlab.universe import in_index_flag
-from patternlab.stats import thin_non_overlapping, cluster_bootstrap_pvalue, breadth
+from patternlab.stats import thin_non_overlapping, two_way_cluster_pvalue, breadth
 from patternlab.beta import attach_beta
 
 MIN_OCCURRENCES = 300
@@ -87,7 +87,11 @@ def evaluate_condition(sub: pd.DataFrame, market: pd.DataFrame, view: str, h0: i
         return None
 
     raw_baseline_mean = float(market["fwd_ret"].mean())
-    p, lo, hi = cluster_bootstrap_pvalue(excess, dates_np, baseline=0.0)
+    # Two-way (date and stock) clustered test (owner approved 2026-12-15). Dates: moving-block bootstrap over
+    # consecutive trading days (BF-12, neighbouring 5-day returns overlap). Stocks: cluster-robust variance by
+    # ticker (a stock's occurrences share a persistent excess return; shuffled-data z spread 1.32 -> 1.12).
+    p, lo, hi = two_way_cluster_pvalue(excess, dates_np, thin["ticker"].to_numpy()[valid], baseline=0.0,
+                                       calendar=market.index)
     # Edge is the same quantity the p-value tests: the average beta-adjusted, date-matched excess (each
     # occurrence's return minus beta times the market's average return on that same day). Baseline is then
     # the average expected return on the pattern's own days (beta times the market), so Return = Edge +

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import math
 import numpy as np
 import pandas as pd
 
@@ -71,6 +72,98 @@ def cluster_bootstrap_pvalue(values: np.ndarray, dates: np.ndarray, baseline: fl
     p = min(1.0, p)
     lo, hi = np.percentile(boot_means, [2.5, 97.5])
     return float(p), float(lo), float(hi)
+
+
+BOOT_BLOCK = 21     # moving-block length in trading days (BF-12; spec: 10 to 21 calibrated best)
+
+
+def _block_boot(values, dates, calendar, block: int, n_boot: int, seed: int):
+    """Moving-block bootstrap means. Returns (boot_means, keep_mask, observed) or None when the
+    calendar is too short or the pattern has fewer than 2 distinct days. keep_mask marks the
+    input rows whose date is in the calendar (the others are dropped)."""
+    cal = np.asarray(pd.DatetimeIndex(calendar).unique().sort_values())
+    T = len(cal)
+    d = np.asarray(dates, dtype="datetime64[ns]")
+    pos = np.searchsorted(cal, d)
+    ok = (pos < T) & (cal[np.minimum(pos, T - 1)] == d)
+    pos, vals = pos[ok], np.asarray(values, dtype=float)[ok]
+    if T < 2 * block or len(np.unique(pos)) < 2:
+        return None
+    S = np.bincount(pos, weights=vals, minlength=T)
+    C = np.bincount(pos, minlength=T).astype(float)
+    PS = np.concatenate([[0.0], np.cumsum(np.concatenate([S, S]))])
+    PC = np.concatenate([[0.0], np.cumsum(np.concatenate([C, C]))])
+    nb = int(np.ceil(T / block))
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, T, (n_boot, nb))
+    bs = (PS[starts + block] - PS[starts]).sum(axis=1)
+    bc = (PC[starts + block] - PC[starts]).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        boot_means = np.where(bc > 0, bs / bc, np.nan)
+    boot_means = boot_means[np.isfinite(boot_means)]
+    if len(boot_means) < n_boot // 2:
+        return None
+    return boot_means, ok, float(vals.sum() / len(vals))
+
+
+def block_bootstrap_pvalue(values: np.ndarray, dates: np.ndarray, baseline: float, calendar,
+                           block: int = BOOT_BLOCK, n_boot: int = N_BOOTSTRAP,
+                           seed: int = RNG_SEED) -> tuple[float, float, float]:
+    """Like cluster_bootstrap_pvalue, but resamples blocks of `block` CONSECUTIVE trading days
+    from `calendar` (all trading dates of the split), so the overlap between neighbouring dates'
+    5-day returns, and patterns that stay on for runs of days, are kept inside a block (BF-12).
+    Days on which the pattern does not occur count as zero cases and still sit in the calendar.
+    Statistic: total excess over total cases in the resampled blocks (the occurrence-weighted
+    mean, the same quantity as the observed Edge). Circular blocks, via prefix sums."""
+    res = _block_boot(values, dates, calendar, block, n_boot, seed)
+    if res is None:
+        return 1.0, float("nan"), float("nan")
+    boot_means, _, observed = res
+    centered = boot_means - boot_means.mean() + observed
+    p = 2 * min((centered >= baseline).mean(), (centered <= baseline).mean())
+    lo, hi = np.percentile(boot_means, [2.5, 97.5])
+    return float(min(1.0, p)), float(lo), float(hi)
+
+
+def stock_cluster_variance(values: np.ndarray, tickers: np.ndarray) -> tuple[float, float]:
+    """Cluster-robust variance of the mean when rows of the same stock are correlated
+    (linearised ratio estimator, with the G/(G-1) correction), and the plain row-level
+    variance of the mean. Returns (stock_cluster_var, row_var)."""
+    v = np.asarray(values, dtype=float)
+    n = len(v)
+    m = v.mean()
+    _, inv = np.unique(np.asarray(tickers), return_inverse=True)
+    G = inv.max() + 1
+    dev = np.bincount(inv, weights=v - m, minlength=G)           # sum of deviations per stock
+    var_stock = (G / max(G - 1, 1)) * float((dev ** 2).sum()) / n ** 2
+    var_row = float(((v - m) ** 2).sum()) / n ** 2
+    return var_stock, var_row
+
+
+def two_way_cluster_pvalue(values: np.ndarray, dates: np.ndarray, tickers: np.ndarray, baseline: float,
+                           calendar, block: int = BOOT_BLOCK, n_boot: int = N_BOOTSTRAP,
+                           seed: int = RNG_SEED) -> tuple[float, float, float]:
+    """Two-way (date and stock) clustered test of mean(values) != baseline (owner decision 2026-12-15).
+    Date part: the moving-block bootstrap standard error (BF-12). Stock part: cluster-robust variance
+    by ticker, because the same stock's occurrences share a persistent excess return that the date
+    bootstrap cannot see. Variance = date + stock - row level, never below the larger of the two
+    one-way variances. Returns (p, ci_low, ci_high): a normal-approximation interval, so p-values are
+    no longer tied at 0 for strong patterns."""
+    res = _block_boot(values, dates, calendar, block, n_boot, seed)
+    if res is None:
+        return 1.0, float("nan"), float("nan")
+    boot_means, ok, observed = res
+    var_date = float(boot_means.var())
+    tick = np.asarray(tickers)[ok]
+    vals = np.asarray(values, dtype=float)[ok]
+    var_stock, var_row = stock_cluster_variance(vals, tick)
+    var = max(var_date + var_stock - var_row, var_date, var_stock)
+    se = float(np.sqrt(var))
+    if not np.isfinite(se) or se <= 0:
+        return 1.0, float("nan"), float("nan")
+    z = (observed - baseline) / se
+    p = float(math.erfc(abs(z) / math.sqrt(2)))
+    return p, observed - 1.96 * se, observed + 1.96 * se
 
 
 DEFAULT_Z_CUTOFF = 6.0

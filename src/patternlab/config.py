@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 import yaml
 
+from patternlab.paths import config_path, resolve_dir
+
 VALID_HORIZONS = (1, 5, 10, 20, 63, 126, 252)
 
 # Assumed round-trip trading cost per index, as a fraction of price (0.001 = 0.1%).
@@ -20,6 +22,45 @@ def cost_for(cfg: dict) -> float:
     if own is None:
         own = DEFAULT_INDEX_COSTS.get(index)
     return float(own if own is not None else cfg.get("cost", 0.001))
+
+DEFAULT_RISK_PER_TRADE_PCT = 1.0     # percent of Account Value one trade may risk (owner, 2026-12-16)
+DEFAULT_MAX_OPEN_RISK_PCT = 5.0      # percent of Account Value all open and pending trades may risk together
+
+
+def risk_limits_for(cfg: dict) -> tuple[float, float]:
+    """(per-trade risk %, max open risk %) of Account Value, for the trade log's limit warnings."""
+    return (float(cfg.get("risk_per_trade_pct", DEFAULT_RISK_PER_TRADE_PCT)),
+            float(cfg.get("max_open_risk_pct", DEFAULT_MAX_OPEN_RISK_PCT)))
+
+
+DEFAULT_WATCHLIST_STOP_ATR = 2.0     # default stop distance (x ATR): Watchlist Account Filter and the Trade Log's autofilled stop
+DEFAULT_TARGET_R = 2.0               # default target distance, in multiples of the stop distance (R), for the Trade Log's autofill
+
+
+def target_r_for(cfg: dict) -> float:
+    return float(cfg.get("target_r_multiple", DEFAULT_TARGET_R))
+
+
+def watchlist_stop_atr_for(cfg: dict) -> float:
+    return float(cfg.get("watchlist_stop_atr", DEFAULT_WATCHLIST_STOP_ATR))
+
+
+DEFAULT_SIGNAL_Z_CUTOFF = 6.0      # placeholder until the signal-stage shuffle test sets it (owner decision)
+
+
+def signal_pool_z_cutoff_for(cfg: dict) -> float | None:
+    """z-score the POOLED signal tests must reach (set from the pooled shuffle null). None until the owner sets it,
+    and the pooled result is then reported without a verdict."""
+    v = cfg.get("signal_pool_z_cutoff")
+    return None if v is None else float(v)
+
+
+def signal_z_cutoff_for(cfg: dict) -> float:
+    """z-score a pattern x rule-set cell must reach in the SIGNAL stage (m7_signals.py). Separate from the
+    pattern stage's z_cutoff: changing one never changes the other, and the pattern stage's results (which
+    patterns passed) are never touched by the signal stage."""
+    return float(cfg.get("signal_z_cutoff", DEFAULT_SIGNAL_Z_CUTOFF))
+
 
 def z_cutoff_for(cfg: dict) -> float:
     """Calibrated z-score a pattern must exceed to pass (BF-13). Default 6, the strict start
@@ -48,25 +89,31 @@ class ConfigError(ValueError):
 JOB_CONFIG_ENV = "PATTERNLAB_CONFIG"
 
 
-def load_config(path: str = "config.yaml") -> dict:
-    path = os.environ.get(JOB_CONFIG_ENV) or path
+def load_config(path: str | None = None) -> dict:
+    """The validated settings, with the data and report folders made absolute (a relative folder means
+    'inside the app home', see paths.py), so every stage finds the same folders from any working directory."""
+    path = os.environ.get(JOB_CONFIG_ENV) or path or str(config_path())
     cfg = read_raw_config(path)
     validate_config(cfg, path)
+    for key in ("data_dir", "report_dir"):
+        if key in cfg:
+            cfg[key] = str(resolve_dir(cfg[key]))
     return cfg
 
 
-def read_raw_config(path: str = "config.yaml") -> dict:
+def read_raw_config(path: str | None = None) -> dict:
     """Loads config.yaml without validating -- lets a Settings UI display
     and fix an invalid file instead of crashing on load."""
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path or config_path(), "r", encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
-def save_config(cfg: dict, path: str = "config.yaml") -> None:
+def save_config(cfg: dict, path: str | None = None) -> None:
     """Validates before writing -- never persists an invalid config.
     NOTE: this rewrites the whole file via yaml.safe_dump, which does not
     preserve comments -- any hand-written explanatory comments in the file
     are lost once it's saved from here."""
+    path = path or str(config_path())
     validate_config(cfg, path)
     ordered = {k: cfg[k] for k in REQUIRED_KEYS if k in cfg}
     if "start_overrides" in cfg:
@@ -75,6 +122,13 @@ def save_config(cfg: dict, path: str = "config.yaml") -> None:
         ordered["index_costs"] = cfg["index_costs"]
     if "z_cutoff" in cfg:
         ordered["z_cutoff"] = cfg["z_cutoff"]
+    if "signal_z_cutoff" in cfg:
+        ordered["signal_z_cutoff"] = cfg["signal_z_cutoff"]
+    for key in ("risk_per_trade_pct", "max_open_risk_pct", "watchlist_stop_atr", "target_r_multiple"):
+        if key in cfg:
+            ordered[key] = cfg[key]
+    if "signal_pool_z_cutoff" in cfg:
+        ordered["signal_pool_z_cutoff"] = cfg["signal_pool_z_cutoff"]
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(ordered, f, default_flow_style=False, sort_keys=False)
 
@@ -102,6 +156,25 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
 
     if "z_cutoff" in cfg and (not isinstance(cfg["z_cutoff"], (int, float)) or cfg["z_cutoff"] <= 0):
         errors.append(f"z_cutoff={cfg['z_cutoff']!r} must be a positive number.")
+
+    if "watchlist_stop_atr" in cfg and (not isinstance(cfg["watchlist_stop_atr"], (int, float)) or isinstance(cfg["watchlist_stop_atr"], bool)
+                                        or not 0 < cfg["watchlist_stop_atr"] <= 20):
+        errors.append(f"watchlist_stop_atr={cfg['watchlist_stop_atr']!r} must be a number greater than 0 and at most 20.")
+
+    if "target_r_multiple" in cfg and (not isinstance(cfg["target_r_multiple"], (int, float)) or isinstance(cfg["target_r_multiple"], bool)
+                                       or not 0 < cfg["target_r_multiple"] <= 20):
+        errors.append(f"target_r_multiple={cfg['target_r_multiple']!r} must be a number greater than 0 and at most 20.")
+
+    for key in ("risk_per_trade_pct", "max_open_risk_pct"):
+        if key in cfg and (not isinstance(cfg[key], (int, float)) or isinstance(cfg[key], bool) or not 0 < cfg[key] <= 100):
+            errors.append(f"{key}={cfg[key]!r} must be a percentage greater than 0 and at most 100.")
+
+    if "signal_z_cutoff" in cfg and (not isinstance(cfg["signal_z_cutoff"], (int, float)) or cfg["signal_z_cutoff"] <= 0):
+        errors.append(f"signal_z_cutoff={cfg['signal_z_cutoff']!r} must be a positive number.")
+
+    if "signal_pool_z_cutoff" in cfg and cfg["signal_pool_z_cutoff"] is not None and (
+            not isinstance(cfg["signal_pool_z_cutoff"], (int, float)) or cfg["signal_pool_z_cutoff"] <= 0):
+        errors.append(f"signal_pool_z_cutoff={cfg['signal_pool_z_cutoff']!r} must be a positive number.")
 
     if "cost" in cfg and (not isinstance(cfg["cost"], (int, float)) or cfg["cost"] < 0):
         errors.append(

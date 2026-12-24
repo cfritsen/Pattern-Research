@@ -4,7 +4,7 @@ from pathlib import Path
 from patternlab.config import index_data_dir
 import numpy as np
 import pandas as pd
-from patternlab.buckets import CATEGORICAL
+from patternlab.buckets import CATEGORICAL, FLAGS
 from patternlab.config import cost_for
 from patternlab.reports import build_pattern_context, passes_direction_filter, net_return, net_edge
 from patternlab.stock_baselines import ensure_stock_baselines, load_stock_baselines
@@ -74,7 +74,7 @@ def bucket_snapshot(snapshot: pd.DataFrame, edges_by_feature: dict[str, list[flo
     Python function call per (ticker, feature) pair."""
     out = pd.DataFrame(index=snapshot.index)
     for col in snapshot.columns:
-        if col in CATEGORICAL:
+        if col in CATEGORICAL or col in FLAGS:
             out[col] = snapshot[col]
             continue
         edges = edges_by_feature.get(col)
@@ -195,6 +195,10 @@ def compute_watchlist(cfg: dict, uni: pd.DataFrame, conn, only_ticker: str | Non
                     "conditions": conditions,
                     "historical_return": net_return(stats["mean_fwd_return"], float(prow[f"effect_{view}"]), cost) if stats else market_return,
                     "return_source": "stock" if stats else "market",
+                    # Ordering key (owner decision 2026-12-15): the pattern's market-wide Edge
+                    # net of cost, the quantity that passed the significance and shuffle checks.
+                    # The stock's own return is displayed and only breaks ties.
+                    "market_edge": net_edge(float(prow[f"effect_{view}"]), cost),
                     # the pattern's direction: its market-wide Edge below / above the baseline
                     "direction": "bearish" if float(prow[f"effect_{view}"]) < 0 else "bullish",
                     "as_of_date": None,

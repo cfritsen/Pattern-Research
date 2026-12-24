@@ -55,3 +55,12 @@ def test_bad_start_override_date_rejected():
 
 def test_all_required_keys_covered_by_good_fixture():
     assert set(REQUIRED_KEYS) <= set(GOOD)
+
+def test_risk_limit_defaults_and_validation():
+    from patternlab.config import risk_limits_for
+    assert risk_limits_for({}) == (1.0, 5.0)
+    assert risk_limits_for({"risk_per_trade_pct": 0.5, "max_open_risk_pct": 3}) == (0.5, 3.0)
+    validate_config({**GOOD, "risk_per_trade_pct": 1, "max_open_risk_pct": 5})
+    for bad in (0, -1, 101, "1", True):
+        with pytest.raises(ConfigError, match="risk_per_trade_pct"):
+            validate_config({**GOOD, "risk_per_trade_pct": bad})

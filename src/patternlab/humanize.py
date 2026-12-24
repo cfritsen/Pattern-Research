@@ -37,6 +37,10 @@ FEATURE_INFO = {
     "mom_12_1": ("12-1 Month Momentum", "Weak 12-1 Month Momentum", "Strong 12-1 Month Momentum"),
     "days_since_52w_low": ("Days Since 52-week Low", "Recent 52-week Low", "Long Since 52-week Low"),
     "cmf_20": ("Money Flow (20-day)", "Heavy Selling Pressure", "Heavy Buying Pressure"),
+    "dist_support_atr": ("Distance to Support", "Right on Support", "Far above Support"),
+    "dist_resistance_atr": ("Distance to Resistance", "Right under Resistance", "Far below Resistance"),
+    "bull_break_10d": ("Bullish Structure Break", "No Recent Bullish Break", "Bullish Structure Break within 10 Days"),
+    "bear_break_10d": ("Bearish Structure Break", "No Recent Bearish Break", "Bearish Structure Break within 10 Days"),
     "mkt_dist_sma200": ("Market vs. 200-day Avg", "Market Below 200-day Avg", "Market Above 200-day Avg"),
     "vix_pct_252": ("VIX Level (1-year Rank)", "VIX Low for the Year", "VIX High for the Year"),
 }
@@ -45,7 +49,8 @@ MONTH_NAMES = {i: calendar.month_name[i] for i in range(1, 13)}
 
 PCT_FEATURES = {"ret_1", "ret_3", "ret_5", "ret_10", "ret_20", "macd_hist_pct", "atr_pct",
                 "gap_pct", "dist_52w_high", "dist_52w_low", "rel_strength_20", "mom_12_1", "mkt_dist_sma200"}
-ATR_FEATURES = {"dist_sma20_atr", "dist_sma50_atr", "dist_sma200_atr", "range_comp_10"}
+ATR_FEATURES = {"dist_sma20_atr", "dist_sma50_atr", "dist_sma200_atr", "range_comp_10", "dist_support_atr",
+                "dist_resistance_atr"}
 POINTS_FEATURES = {"rsi14", "adx_14"}
 RATIO_FEATURES = {"body_ratio", "upper_wick_ratio", "lower_wick_ratio", "close_loc", "vix_pct_252"}
 TIMES_FEATURES = {"vol_ratio_5_20", "vol_state_1y"}
@@ -94,6 +99,8 @@ def bucket_range_text(feature: str, bucket: int, edges: list[float] | None) -> s
 def describe_bucket(feature: str, bucket: int, edges: list[float] | None = None) -> str:
     if feature == "month":
         return MONTH_NAMES.get(int(bucket), f"Month {bucket}")
+    if feature in ("bull_break_10d", "bear_break_10d"):          # 0/1 flags, not quantile buckets
+        return FEATURE_INFO[feature][2 if int(bucket) == 1 else 1]
     name, low, high = FEATURE_INFO.get(feature, (feature, f"{feature} (bottom fifth)", f"{feature} (top fifth)"))
     if bucket == 0:
         text = low
@@ -236,7 +243,8 @@ FEATURE_ABBR = {
     "close_loc": "Close Loc", "streak": "Streak", "vol_rel_20": "Volume",
     "rel_strength_20": "Rel.Str", "dist_52w_high": "Pullback", "dist_52w_low": "52w Low",
     "adx_14": "ADX", "vol_ratio_5_20": "Vol Trend", "vol_state_1y": "Vol State", "mom_12_1": "Momentum",
-    "days_since_52w_low": "Days Low", "cmf_20": "Money Flow", "mkt_dist_sma200": "Mkt Trend", "vix_pct_252": "VIX",
+    "days_since_52w_low": "Days Low", "cmf_20": "Money Flow", "dist_support_atr": "Support",
+    "dist_resistance_atr": "Resistance", "bull_break_10d": "Bull Break", "bear_break_10d": "Bear Break", "mkt_dist_sma200": "Mkt Trend", "vix_pct_252": "VIX",
 }
 
 

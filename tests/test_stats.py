@@ -151,3 +151,66 @@ def test_calibrated_z_is_centre_over_standard_error_and_safe_on_bad_input():
     assert z[1] == 0.0                                # centred on zero
     assert z[2] == 0.0                                # missing interval never passes
     assert z[3] == 0.0                                # zero width never passes
+
+
+def _overlap_null(seed, run_len=21, n_runs=4, T=1500):
+    """Pure noise whose 5-day forward returns overlap day to day; the pattern is on for a few runs
+    of consecutive days (BF-12 scenario). Returns (values, dates, calendar)."""
+    rng = np.random.default_rng(seed)
+    r = rng.normal(0, 0.01, T + 6)
+    f = np.array([r[t + 1:t + 6].sum() for t in range(T)])
+    cal = pd.bdate_range("2010-01-01", periods=T)
+    starts = rng.choice(T - run_len, n_runs, replace=False)
+    idx = np.unique(np.concatenate([np.arange(s, s + run_len) for s in starts]))
+    vals = np.repeat(f[idx], 3) + rng.normal(0, 0.002, len(idx) * 3)
+    return vals, np.repeat(cal[idx].to_numpy(), 3), cal
+
+
+def test_block_bootstrap_beats_date_bootstrap_on_overlapping_runs():
+    from patternlab.stats import block_bootstrap_pvalue
+    trials = 80
+    old = new = 0
+    for s in range(trials):
+        v, d, cal = _overlap_null(s)
+        old += cluster_bootstrap_pvalue(v, d, 0.0, n_boot=300)[0] < 0.05
+        new += block_bootstrap_pvalue(v, d, 0.0, cal, n_boot=300)[0] < 0.05
+    assert old / trials > 0.20          # the BF-12 over-confidence is reproduced
+    assert new / trials < 0.14          # the block version is close to the nominal 5%
+
+
+def test_block_bootstrap_still_detects_a_real_shift():
+    from patternlab.stats import block_bootstrap_pvalue
+    v, d, cal = _overlap_null(1, n_runs=40)
+    p, lo, hi = block_bootstrap_pvalue(v + 0.02, d, 0.0, cal, n_boot=500)
+    assert p < 0.01 and lo > 0
+
+
+def _stock_effect_null(seed, n_stocks=12, per_stock=60, T=1500):
+    """Pure noise except every stock carries its own persistent excess (sd 0.004 per occurrence):
+    rows of the same stock are correlated, rows of different stocks are not."""
+    rng = np.random.default_rng(seed)
+    cal = pd.bdate_range("2010-01-01", periods=T)
+    vals, dts, tks = [], [], []
+    for k in range(n_stocks):
+        eff = rng.normal(0, 0.004)
+        idx = np.sort(rng.choice(T, per_stock, replace=False))
+        vals.append(eff + rng.normal(0, 0.02, per_stock)); dts.append(cal[idx].to_numpy()); tks.append(np.full(per_stock, k))
+    return np.concatenate(vals), np.concatenate(dts), np.concatenate(tks), cal
+
+
+def test_two_way_cluster_fixes_stock_level_correlation():
+    from patternlab.stats import block_bootstrap_pvalue, two_way_cluster_pvalue
+    trials, date_only, two_way = 80, 0, 0
+    for s in range(trials):
+        v, d, t, cal = _stock_effect_null(s)
+        date_only += block_bootstrap_pvalue(v, d, 0.0, cal, n_boot=300)[0] < 0.05
+        two_way += two_way_cluster_pvalue(v, d, t, 0.0, cal, n_boot=300)[0] < 0.05
+    assert date_only / trials > 0.15     # the date-only test is over-confident here
+    assert two_way / trials < 0.12       # two-way is close to the nominal 5%
+
+
+def test_two_way_cluster_detects_a_real_shift_and_p_is_not_tied_at_zero():
+    from patternlab.stats import two_way_cluster_pvalue
+    v, d, t, cal = _stock_effect_null(3, n_stocks=40, per_stock=100)
+    p, lo, hi = two_way_cluster_pvalue(v + 0.02, d, t, 0.0, cal, n_boot=300)
+    assert 0.0 <= p < 1e-6 and lo > 0 and hi > lo

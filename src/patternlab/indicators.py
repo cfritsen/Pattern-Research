@@ -70,7 +70,11 @@ def cmf_20(df):
 
 
 # name -> function, computed per ticker from its own OHLCV
-PER_TICKER = {f.__name__: f for f in (vol_ratio_5_20, vol_state_1y, mom_12_1, days_since_52w_low, adx_14, cmf_20)}
+from patternlab.structure import bear_break_10d, bull_break_10d, dist_resistance_atr, dist_support_atr   # noqa: E402
+
+PER_TICKER = {f.__name__: f for f in (vol_ratio_5_20, vol_state_1y, mom_12_1, days_since_52w_low, adx_14, cmf_20,
+                                      dist_support_atr, dist_resistance_atr, bull_break_10d,
+                                      bear_break_10d)}
 
 # computed once per index (not per ticker); every stock gets the same value on a given date
 MARKET_FEATURES = ("mkt_dist_sma200", "vix_pct_252")

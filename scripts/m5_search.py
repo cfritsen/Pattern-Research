@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from patternlab.config import load_config, ensure_dirs, manifest_path, cost_for, z_cutoff_for
 from patternlab.universe_fetch import get_universe
-from patternlab.buckets import CATEGORICAL, drop_date_level_pairs
+from patternlab.buckets import CATEGORICAL, FLAGS, drop_date_level_pairs
 from patternlab.search import load_panel, build_buckets
 from patternlab.correlation import spearman_matrix, prune_pairs
 from patternlab.stats import benjamini_hochberg, bh_qvalues, calibrated_z
@@ -81,6 +81,8 @@ def main() -> None:
         labels = list(range(n_labels))
         if c not in CATEGORICAL and extremes_only and n_labels == 5:
             labels = [0, 4]
+        if c in FLAGS:
+            labels = [1]                    # only "the flag is on" is tested
         bucket_labels[c] = labels
 
     tasks = []

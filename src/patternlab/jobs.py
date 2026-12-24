@@ -8,7 +8,12 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+from patternlab.paths import app_home
+from patternlab.stage_runner import stage_command
+
+# Base folder for the job runner's own files (data/logs, progress and completion logs): the app home --
+# the project folder in development, C:\\ProgramData\\PatternResearch in an installed build.
+PROJECT_ROOT = app_home()
 
 STAGES = [
     {"id": "m1", "label": "Fetch prices & universe", "script": "scripts/m1_fetch.py"},
@@ -108,7 +113,7 @@ def _run_chain(job_name: str, stage_ids: list[str], cfg: dict, cfg_path: Path):
         log_path = _log_path(job_name, stage_id)
         with open(log_path, "w", encoding="utf-8") as logf:
             proc = subprocess.run(
-                [sys.executable, str(PROJECT_ROOT / stage["script"]), *extra_args],
+                stage_command(stage, extra_args),
                 cwd=PROJECT_ROOT, stdout=logf, stderr=subprocess.STDOUT, env=env)
         if proc.returncode != 0:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]

@@ -83,10 +83,10 @@ def build_sandbox(real: dict, sandbox: Path, seed: int, n_tickers: int | None, d
     return cfg
 
 
-def run_stages(cfg_path: Path) -> None:
+def run_stages(cfg_path: Path, stages=None) -> None:
     env = {**os.environ, "PATTERNLAB_CONFIG": str(cfg_path),
            "PYTHONPATH": str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")}
-    for sid, script in STAGES:
+    for sid, script in (stages or STAGES):
         t0 = time.time()
         print(f"  {sid} ...", flush=True)
         log = cfg_path.parent / f"shuffle_{sid}.log"

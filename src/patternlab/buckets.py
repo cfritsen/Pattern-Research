@@ -2,6 +2,9 @@ from __future__ import annotations
 import pandas as pd
 
 CATEGORICAL = {"month"}
+# 0/1 flags that are their own bucket (no quantiles). Only bucket 1 ("the flag is on") is tested, bucket 0 is the
+# ordinary state of most days. Owner decision 2026-12-15 for the recent-structure-break flags.
+FLAGS = {"bull_break_10d", "bear_break_10d"}
 N_QUANTILES = 5
 
 # Features with the same value for every stock on a given date. A condition on one of
@@ -37,7 +40,7 @@ def apply_buckets(values: pd.Series, edges: list[float]) -> pd.Series:
 
 
 def bucket_feature(all_values: pd.Series, is_discovery: pd.Series) -> tuple[pd.Series, list[float]]:
-    if all_values.name in CATEGORICAL:
+    if all_values.name in CATEGORICAL or all_values.name in FLAGS:
         return all_values.astype("Int8"), []
     edges = quantile_edges(all_values[is_discovery])
     return apply_buckets(all_values, edges), edges

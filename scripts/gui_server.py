@@ -5,7 +5,9 @@ import pandas as pd
 from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 from patternlab.config import (
-    load_config, ensure_dirs, read_raw_config, save_config,
+    load_config, ensure_dirs, read_raw_config, save_config, risk_limits_for,
+    DEFAULT_RISK_PER_TRADE_PCT, DEFAULT_MAX_OPEN_RISK_PCT, DEFAULT_WATCHLIST_STOP_ATR, watchlist_stop_atr_for,
+    DEFAULT_TARGET_R, target_r_for,
     validate_config, ConfigError, VALID_HORIZONS, cost_for, DEFAULT_INDEX_COSTS,
 )
 from patternlab.db import connect
@@ -16,10 +18,14 @@ from patternlab.universe_fetch import get_universe, get_index_proxy, PROVIDERS
 from patternlab.jobs import start_job, remove_queued, clear_results, get_status, discovery_status, price_update_status, STAGES
 from patternlab.watchlist import compute_watchlist, load_edges, compute_matching_table, matching_table_to_api_rows, compute_pattern_matches, compute_month_patterns_context, compute_month_stock_matches, compute_current_month_highlights
 from datetime import datetime
+from flask import Response
+from patternlab import trade_log as tlog
 from patternlab.market_insights import compute_market_insights
 
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "web" / "static"
+from patternlab.paths import resource_dir, resolve_dir
+
+STATIC_DIR = resource_dir() / "web" / "static"
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 
@@ -50,6 +56,14 @@ FIELD_METADATA = [
      "help": "Same, for mid-cap stocks (wider spreads, so a higher default)."},
     {"key": "cost_sp600", "label": "Trading cost: S&P 600", "type": "number", "min": 0, "step": 0.0001,
      "help": "Same, for small-cap stocks (widest spreads, so the highest default)."},
+    {"key": "risk_per_trade_pct", "label": "Trade Log: risk per trade (%)", "type": "number", "min": 0.01, "max": 100, "step": 0.1,
+     "help": "Percent of Account Value one trade may risk (shares x distance to the stop). The Trade Log warns before recording a trade above it; you can still record it after confirming."},
+    {"key": "watchlist_stop_atr", "label": "Default stop distance (ATR)", "type": "number", "min": 0.1, "max": 20, "step": 0.1,
+     "help": "There are no signals, so stops are a sizing convention: this many ATR from the price. Used by the Watchlist Account Filter (each stock's assumed stop) and to autofill the stop in a new Trade Log trade. Default 2 (the distance the stop tests used). Not a claim that this stop is better than another."},
+    {"key": "target_r_multiple", "label": "Default target (R multiple)", "type": "number", "min": 0.1, "max": 20, "step": 0.1,
+     "help": "Autofills the target in a new Trade Log trade at this multiple of the stop distance (2 = twice as far from the price as the stop). Default 2. A convention, not a tested target."},
+    {"key": "max_open_risk_pct", "label": "Trade Log: max open risk (%)", "type": "number", "min": 0.01, "max": 100, "step": 0.1,
+     "help": "Percent of Account Value that all open and pending trades may risk together. Same warn-and-confirm rule."},
     {"key": "corr_prune_threshold", "label": "Correlation prune threshold", "type": "number", "min": 0.01, "max": 0.99, "step": 0.01,
      "help": "Feature pairs with |Spearman correlation| above this are excluded from 2-condition testing."},
     {"key": "test_all_buckets", "label": "Test all buckets (full grid)", "type": "boolean",
@@ -148,6 +162,10 @@ def api_get_config():
             f["help"] += f" (currently resolves to {on_count} worker{'s' if on_count != 1 else ''} when on)"
     costs = {**DEFAULT_INDEX_COSTS, **(cfg.get("index_costs") or {})}
     cfg = {**cfg, **{f"cost_{k}": v for k, v in costs.items()}}
+    cfg.setdefault("risk_per_trade_pct", DEFAULT_RISK_PER_TRADE_PCT)
+    cfg.setdefault("max_open_risk_pct", DEFAULT_MAX_OPEN_RISK_PCT)
+    cfg.setdefault("watchlist_stop_atr", DEFAULT_WATCHLIST_STOP_ATR)
+    cfg.setdefault("target_r_multiple", DEFAULT_TARGET_R)
     feature_meta = [{"key": f, "label": FEATURE_INFO[f][0] if f in FEATURE_INFO else f.capitalize()}
                     for f in ALL_FEATURES]
     return jsonify({"config": cfg, "fields": meta, "errors": errors, "all_features": feature_meta})
@@ -178,7 +196,7 @@ def api_open_folder():
         return jsonify({"error": f"Unknown folder {which!r}"}), 400
 
     cfg = read_raw_config()
-    path = Path(cfg.get(which, which.replace("_dir", "")))
+    path = resolve_dir(cfg.get(which, which.replace("_dir", "")))
     path.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -311,6 +329,150 @@ def api_pattern_matches():
     }
     matches = compute_pattern_matches(cfg, uni, conn, pattern_id)
     return jsonify({"pattern": meta, "matches": matches})
+
+# ---------------------------------------------------------------------------
+# Trade log (its own database file, data/user_data.db -- see trade_log.py)
+# ---------------------------------------------------------------------------
+def _tl_conn():
+    return tlog.connect_user(load_config())
+
+
+def _tl_state(conn) -> dict:
+    cfg = load_config()
+    trades = tlog.list_trades(conn)
+    for t in trades:
+        if t["status"] in ("planned", "open"):
+            t["recent_close"] = tlog.latest_close(cfg, t["ticker"], t["index_name"])
+    per, mx = risk_limits_for(cfg)
+    return {"account": tlog.account_summary(conn), "trades": trades, "ledger": tlog.list_ledger(conn),
+            "limits": {"per_trade_pct": per, "max_open_pct": mx},
+            "defaults": {"stop_atr": watchlist_stop_atr_for(cfg), "target_r": target_r_for(cfg)}}
+
+
+def _tl_call(fn):
+    """Run a trade-log change, return the fresh state, or a 400 with the refusal text."""
+    conn = _tl_conn()
+    try:
+        fn(conn)
+        return jsonify(_tl_state(conn))
+    except tlog.LimitsExceeded as e:
+        # nothing was saved; the page asks the user and resends with confirm_limits
+        return jsonify({"limit_warnings": e.warnings}), 409
+    except tlog.TradeLogError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.get("/api/trade-log")
+def api_trade_log():
+    conn = _tl_conn()
+    try:
+        return jsonify(_tl_state(conn))
+    finally:
+        conn.close()
+
+
+@app.post("/api/trade-log/trades")
+def api_trade_log_create():
+    body = request.get_json() or {}
+    return _tl_call(lambda c: tlog.create_trade(c, body, risk_limits_for(load_config()), bool(body.get("confirm_limits"))))
+
+
+@app.post("/api/trade-log/trades/<int:trade_id>/edit")
+def api_trade_log_edit(trade_id):
+    body = request.get_json() or {}
+    return _tl_call(lambda c: tlog.update_trade(c, trade_id, body, risk_limits_for(load_config()), bool(body.get("confirm_limits"))))
+
+
+@app.post("/api/trade-log/trades/<int:trade_id>/fill")
+def api_trade_log_fill(trade_id):
+    b = request.get_json() or {}
+    return _tl_call(lambda c: tlog.fill_trade(c, trade_id, b.get("entry_date"), b.get("entry_price"), b.get("shares"),
+                                              risk_limits_for(load_config()), bool(b.get("confirm_limits"))))
+
+
+@app.post("/api/trade-log/trades/<int:trade_id>/exit")
+def api_trade_log_exit(trade_id):
+    b = request.get_json() or {}
+    return _tl_call(lambda c: tlog.add_exit(c, trade_id, b.get("date"), b.get("price"), b.get("shares")))
+
+
+@app.post("/api/trade-log/trades/<int:trade_id>/cancel")
+def api_trade_log_cancel(trade_id):
+    return _tl_call(lambda c: tlog.cancel_trade(c, trade_id))
+
+
+@app.post("/api/trade-log/ledger")
+def api_trade_log_ledger():
+    b = request.get_json() or {}
+    return _tl_call(lambda c: tlog.add_ledger(c, b.get("date"), b.get("kind"), b.get("amount"), b.get("note", "")))
+
+
+@app.get("/api/trade-log/export")
+def api_trade_log_export():
+    what = request.args.get("what", "current")
+    fmt = request.args.get("format", "csv")
+    conn = _tl_conn()
+    try:
+        cols, rows = tlog.export_rows(conn, what)
+    except tlog.TradeLogError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+    name = f"trade_log_{what}_{datetime.now().strftime('%Y%m%d')}"
+    if fmt == "xlsx":
+        return Response(tlog.to_xlsx(cols, rows, what), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
+    return Response(tlog.to_csv(cols, rows), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+
+
+@app.get("/api/watchlist-account")
+def api_watchlist_account():
+    """Watchlist Account Filter: for each ticker, the shares the account allows at a stand-in ATR stop."""
+    from patternlab import account_filter
+    cfg0 = read_raw_config()
+    index = request.args.get("index", cfg0.get("index", "sp500"))
+    if index not in PROVIDERS:
+        return jsonify({"error": f"Unknown index {index!r}"}), 400
+    cfg = load_config()
+    cfg["index"] = index
+    tickers = [x for x in request.args.get("tickers", "").split(",") if x]
+    conn = _tl_conn()
+    try:
+        return jsonify(account_filter.assess(conn, cfg, tickers, risk_limits_for(cfg), watchlist_stop_atr_for(cfg)))
+    finally:
+        conn.close()
+
+
+@app.get("/api/trade-defaults")
+def api_trade_defaults():
+    """ATR in dollars for a ticker, so the Trade Log form can autofill the stop and target."""
+    from patternlab import account_filter
+    cfg = load_config()
+    ticker = request.args.get("ticker", "").strip()
+    if not ticker:
+        return jsonify({"error": "ticker is required"}), 400
+    r = account_filter.atr_dollars(cfg, ticker, request.args.get("index"))
+    return jsonify({"atr": r["atr"], "close": r["close"], "date": r["date"]} if r else {"atr": None})
+
+
+@app.get("/api/recent-closes")
+def api_recent_closes():
+    """Last stored close and its date for each ticker (Watchlist cards)."""
+    cfg = load_config()
+    index = request.args.get("index")
+    out = {}
+    for t in {x for x in request.args.get("tickers", "").split(",") if x}:
+        try:
+            r = tlog.latest_close(cfg, t, index)
+        except Exception:
+            r = None
+        if r:
+            out[t] = r
+    return jsonify(out)
+
 
 @app.get("/api/date-insights/patterns")
 def api_date_insights_patterns():

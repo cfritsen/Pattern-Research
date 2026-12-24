@@ -175,3 +175,12 @@ def test_config_validation_and_route(tmp_path, monkeypatch):
     monkeypatch.setattr(sch, "_instance", f.s)
     j = g.app.test_client().get("/api/scheduler").get_json()
     assert j["enabled"] is True and j["time"] == "14:00"
+
+
+def test_finished_updates_marker_changes_only_when_an_update_finishes():
+    r = lambda i, t, s="done", j="update_data": {"job_name": j, "index": i, "status": s, "finished_at": t}
+    a = sch._finished_updates({"results": []})
+    b = sch._finished_updates({"results": [r("sp500", "t1")]})
+    assert a != b
+    assert sch._finished_updates({"results": [r("sp500", "t1"), r("sp400", "t2", "error"), r("sp500", "t3", j="full_rediscovery")]}) == b
+    assert sch._finished_updates({"results": [r("sp500", "t1"), r("sp500", "t4")]}) != b

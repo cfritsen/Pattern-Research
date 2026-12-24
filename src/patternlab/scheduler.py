@@ -21,7 +21,6 @@ INDEX_ORDER = ["sp500", "sp400", "sp600"]
 DEFAULT_TIME = "14:00"
 RETRY_MINUTES = 15
 MAX_ATTEMPTS = 4
-RECORD_CHECK_SECONDS = 600
 JOB = "update_data"
 TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
@@ -206,6 +205,12 @@ _instance: Scheduler | None = None
 _thread: threading.Thread | None = None
 
 
+def _finished_updates(status: dict) -> tuple:
+    """Identifies the finished successful update jobs; it changes exactly when a new update finishes."""
+    return tuple(sorted((r["index"], r["finished_at"]) for r in status.get("results", [])
+                        if r.get("job_name") == JOB and r.get("status") == "done"))
+
+
 def get() -> Scheduler:
     global _instance
     if _instance is None:
@@ -221,15 +226,18 @@ def start_background(interval: float = 30.0) -> None:
     sched = get()
 
     def loop():
-        last_record = 0.0
+        seen = _finished_updates(sched._job_status())   # only updates that finish from now on trigger the recorder
         while True:
             try:
                 sched.tick(datetime.now().astimezone())
             except Exception as e:                    # never let the thread die; the log says why
                 sched._log(datetime.now().astimezone(), f"scheduler error: {e!r}")
-            # Watchlist recorder: at most every 10 minutes, never while a job is running (M2 rewrites the data it reads)
-            if _time.monotonic() - last_record >= RECORD_CHECK_SECONDS and not sched._job_status().get("active"):
-                last_record = _time.monotonic()
+            # Watchlist recorder: once after each price update finishes, whoever started it. Not at startup (owner,
+            # 2026-12-23). Never while a job is running (M2 rewrites the data it reads).
+            status = sched._job_status()
+            finished = _finished_updates(status)
+            if not status.get("active") and finished != seen:
+                seen = finished
                 try:
                     from patternlab.watchlist_recorder import record_all
                     for line in record_all():

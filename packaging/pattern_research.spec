@@ -8,9 +8,9 @@ STAGES = ["m1_fetch", "m2_features", "m3_outcomes", "m4_search", "m5_search", "m
 
 hidden = (
     collect_submodules("patternlab")
-    + STAGES + ["gui_server", "run_app"]            # scripts that are imported by name at run time
+    + STAGES + ["gui_server", "run_app", "serve", "viewer_tray", "service_control"]            # scripts that are imported by name at run time
     + collect_submodules("webview")                 # desktop window backends
-    + ["pyarrow", "yfinance", "lxml", "bs4"]
+    + ["pyarrow", "yfinance", "lxml", "bs4", "waitress", "pystray", "pystray._win32", "PIL"]
 )
 datas = [
     ("../web/static", "web/static"),
@@ -25,5 +25,11 @@ a = Analysis(
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)
+# Two programs from one set of files:
+#   PatternResearch.exe        console program: the background service (--serve), the pipeline stages
+#                              (--run-stage) and --smoke. It has a console so its output can be captured.
+#   PatternResearchViewer.exe  windowed program: the viewer and tray icon, what the shortcuts start. No console
+#                              window appears at login.
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearch", console=True)
-coll = COLLECT(exe, a.binaries, a.datas, name="PatternResearch")
+viewer = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearchViewer", console=False)
+coll = COLLECT(exe, viewer, a.binaries, a.datas, name="PatternResearch")

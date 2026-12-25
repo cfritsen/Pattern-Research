@@ -591,6 +591,77 @@ def latest_close(cfg: dict, ticker: str, index: str | None = None) -> dict | Non
     return None
 
 
+def _raw_bars(cfg: dict, ticker: str, index: str | None) -> pd.DataFrame | None:
+    """Stored daily bars (unadjusted high and low) for the ticker, looking in the trade's index first."""
+    base = Path(cfg["data_dir"])
+    t = normalize_ticker(ticker)
+    for name in ([index] if index else []) + [n for n in ("sp500", "sp400", "sp600") if n != index]:
+        p = base / name / "raw" / f"{t}.parquet"
+        if p.exists():
+            df = pd.read_parquet(p, columns=["high", "low"]).dropna()
+            if len(df):
+                df.index = pd.to_datetime(df.index)
+                return df
+    return None
+
+
+def _local_date(iso: str) -> str:
+    """The date a UTC timestamp falls on for the user's clock (a trade logged at 9 PM Pacific has a next-day UTC date)."""
+    return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d")
+
+
+def fill_flags(cfg: dict, t: dict, buffer: float) -> list[dict]:
+    """'Go check whether it filled' flags for a pending or open trade (owner, 2026-12-24).
+
+    Looks at the stored daily bars from the day the trade was logged (pending: the day it was created; open: its
+    entry date, that day included, because a miss costs more than a false flag). A level counts as reached when
+    the day's range touched it or came within `buffer` dollars (covers Yahoo vs broker price differences).
+      pending: its Pending Price (a buy or a sell limit alike: the range reached the price)
+      open long: stop (low reached it), target (high reached it); open short: the reverse
+    Informational only: nothing here changes a trade or records a fill. Daily bars cannot say that an order filled,
+    or which of a stop and a target came first on a day that reached both, so the text says to check the broker.
+    Returns the first day each level was reached: [{kind, date, level, extreme, text}]."""
+    if t["status"] not in ("planned", "open"):
+        return []
+    start = _local_date(t["created_at"]) if t["status"] == "planned" else t["entry_date"]
+    bars = _raw_bars(cfg, t["ticker"], t.get("index_name"))
+    if bars is None or not start:
+        return []
+    bars = bars[bars.index >= pd.Timestamp(start)]
+    if bars.empty:
+        return []
+    out = []
+
+    def first(kind, level, mask, extreme_col, word, extreme_fn):
+        if level is None:
+            return
+        hit = bars[mask(bars)]
+        if hit.empty:
+            return
+        day = hit.index[0]
+        ext = float(hit.iloc[0][extreme_col])
+        out.append({"kind": kind, "date": day.strftime("%Y-%m-%d"), "level": float(level), "extreme": ext,
+                    "text": f"{word} ${level:,.2f}: the {extreme_col} on {day:%Y-%m-%d} was ${ext:,.2f}"
+                            f" (within ${buffer:,.2f}). Check your broker for a fill."})
+
+    if t["status"] == "planned":
+        p = t["pending_price"]
+        if p is not None:
+            hit = bars[(bars["low"] <= p + buffer) & (bars["high"] >= p - buffer)]
+            if not hit.empty:
+                day = hit.index[0]
+                out.append({"kind": "entry", "date": day.strftime("%Y-%m-%d"), "level": float(p), "extreme": None,
+                            "text": f"Pending price ${p:,.2f}: the range on {day:%Y-%m-%d} was ${hit.iloc[0]['low']:,.2f} to "
+                                    f"${hit.iloc[0]['high']:,.2f} (within ${buffer:,.2f}). Check your broker for an entry fill."})
+        return out
+    long = t["side"] == "long"
+    first("stop", t["stop"], (lambda b: b["low"] <= t["stop"] + buffer) if long else (lambda b: b["high"] >= t["stop"] - buffer),
+          "low" if long else "high", "Stop", None)
+    first("target", t["target"], (lambda b: b["high"] >= t["target"] - buffer) if long else (lambda b: b["low"] <= t["target"] + buffer),
+          "high" if long else "low", "Target", None)
+    return out
+
+
 # ----------------------------------------------------------------------------
 # export
 # ----------------------------------------------------------------------------

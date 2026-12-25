@@ -142,14 +142,14 @@
   .tabBtn.active{background:var(--elevated);border-bottom-color:var(--elevated);color:var(--accent);font-weight:600}
   .tabPanel{display:none;border:1px solid var(--border);border-top:none;padding:1.1em;background:var(--surface)}
   .tabPanel.active{display:block}
+  .setPanel{display:none;border:1px solid var(--border);border-top:none;padding:1.1em;background:var(--surface);max-width:none}
+  .setPanel.active{display:block}
+  .setPanel > div{max-width:640px}
   .spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--border);
     border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;
     vertical-align:middle;margin-right:8px}
   @keyframes spin{to{transform:rotate(360deg)}}
   .successMsg{color:var(--positive);font-weight:600;font-family:var(--font-sans)}
-  .monthBtn{padding:6px 12px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);
-    cursor:pointer;border-radius:0;margin:2px;font-family:var(--font-sans);font-size:0.85em}
-  .monthBtn.active{background:var(--accent);color:var(--bg);border-color:var(--accent)}
   #dashboardRow{display:flex;gap:1.75em;align-items:flex-start}
   #dashboardLeft{flex:3;min-width:0}
   #dashboardRight{flex:0.75;min-width:220px;border-left:1px solid var(--border);padding:0 1.25em;
@@ -173,6 +173,7 @@
   #tlForm input,#tlForm select{min-width:110px;max-width:200px}
   #tlError{color:var(--negative);margin-left:0.8em;font-family:var(--font-sans);font-size:0.85em}
   .tlAct{margin-right:4px;font-size:0.85em}
+  .tlFlag{font-size:0.8em;color:#b45309;cursor:help;white-space:nowrap}
   .cardPrice{margin-left:0.6em;font-weight:600;font-size:0.95em}
   .recentClose{margin-top:3px;font-family:var(--font-mono);font-size:0.8em;color:var(--text-muted)}
 </style>
@@ -194,7 +195,6 @@
   <a class="navItem" data-page="market-research">Market Research</a>
   <a class="navItem" data-page="stock-research">Stock Research</a>
   <a class="navItem" data-page="pattern-stocks">Stocks by Pattern</a>
-  <a class="navItem" data-page="date-insights">Date Insights</a>
   <a class="navItem" data-page="settings" style="margin-top:auto">Settings</a>
 </nav>
 
@@ -227,10 +227,6 @@
           <div id="miCards" style="display:flex;gap:2.5em;flex-wrap:wrap"></div>
         </div>
 
-        <div class="sectionBox" id="monthHighlightsSection">
-          <h2 id="mhHeader"></h2>
-          <div id="mhContent"></div>
-        </div>
       </div>
 
       <div id="dashboardRight">
@@ -270,9 +266,29 @@
     <h1>Settings</h1>
     <div class="note">Changes here affect the <i>next</i> time the pipeline runs for the selected index -- they don't change data already shown on Market Research until you reprocess.</div>
     <div id="configErrorsBox"></div>
-    <form id="settingsForm" class="settingsForm"></form>
-    <div id="startOverridesBox"></div>
-    <div id="featureTogglesBox"></div>
+    <div id="settingsTabs" style="margin-top:0.8em">
+      <button type="button" class="tabBtn setTabBtn active" data-settab="data">Data and Updates</button>
+      <button type="button" class="tabBtn setTabBtn" data-settab="discovery">Discovery</button>
+      <button type="button" class="tabBtn setTabBtn" data-settab="costs">Costs</button>
+      <button type="button" class="tabBtn setTabBtn" data-settab="trade">Trade Log and Risk</button>
+      <button type="button" class="tabBtn setTabBtn" data-settab="network">Network</button>
+    </div>
+    <div id="settab-data" class="setPanel active settingsForm"><div id="setFields-data"></div><div id="startOverridesBox"></div></div>
+    <div id="settab-discovery" class="setPanel settingsForm"><div id="setFields-discovery"></div><div id="featureTogglesBox"></div></div>
+    <div id="settab-costs" class="setPanel settingsForm"><div id="setFields-costs"></div></div>
+    <div id="settab-trade" class="setPanel settingsForm"><div id="setFields-trade"></div></div>
+    <div id="settab-network" class="setPanel settingsForm"><div id="setFields-network"></div>
+    <div id="accessCodeBox" class="settingsForm">
+      <h3>Access code for other computers</h3>
+      <div class="textFaint">Needed by a browser on another computer at home (laptop). This PC never asks. At least 6 characters. Without a code, other computers are refused. Changing it logs those browsers out. Can only be changed on this PC. Traffic on the home network is not encrypted, so use a code you use nowhere else.</div>
+      <div><span id="accessCodeState" class="textFaint"></span></div>
+      <input id="accessCodeInput" type="password" autocomplete="new-password" placeholder="New access code">
+      <button id="accessCodeSave" type="button">Set code</button>
+      <button id="accessCodeClear" type="button">Remove code</button>
+      <span id="accessCodeMsg" class="saveMsg"></span>
+    </div>
+    </div>
+    <div class="textFaint" style="margin:0.6em 0">Save Settings saves every tab at once. The access code is saved separately, with its own button.</div>
     <button id="saveSettingsBtn" type="button">Save Settings</button>
     <button id="resetDefaultsBtn" type="button">Reset to Defaults</button>
     <span id="saveMsg" class="saveMsg"></span>
@@ -325,28 +341,6 @@
     </div>
     <div id="psCount" class="textMuted"></div>
     <div id="psCards" class="watchlistGrid"></div>
-  </div>
-
-  <div id="page-date-insights" class="page">
-    <h1>Date Insights</h1>
-    <div class="note"><b>This report shows historical statistical patterns in price data. It is descriptive research, not investment advice, and not a recommendation to buy or sell any security.</b></div>
-    <div id="diMonthButtons" class="controls"></div>
-
-    <div>
-      <button class="tabBtn active" data-ditab="patterns">Patterns</button>
-      <button class="tabBtn" data-ditab="stocks">Stocks</button>
-    </div>
-    <div id="ditab-patterns" class="tabPanel active">
-      <div class="controls">
-        <button id="diViewToggle" type="button">View: All Data</button>
-        <span id="diStatus"></span>
-      </div>
-      <div id="diPatternTable"></div>
-    </div>
-    <div id="ditab-stocks" class="tabPanel">
-      <div id="diStockStatus" class="textMuted"></div>
-      <div id="diStockCards" class="watchlistGrid"></div>
-    </div>
   </div>
 
   <div id="page-trade-log" class="page">
@@ -497,12 +491,8 @@ async function onNavIndexChange(e) {
   clearMarketPattern();
   loadPatterns();
   loadWatchlist();
-  loadMonthHighlights();
   if (srTicker) srSearch(srTicker);
   if (psPatternId !== null) psLoad(psPatternId, psView);
-  const activeDiTab = document.querySelector('.tabBtn[data-ditab].active');
-  diLoadedTabs = new Set();
-  if (activeDiTab) diLoadTab(activeDiTab.dataset.ditab);
 }
 
 document.getElementById('navIndexSelect').addEventListener('change', onNavIndexChange);
@@ -897,7 +887,26 @@ const DEFAULT_CONFIG = {
   disabled_features: [],
 };
 
+async function loadAccessCodeState() {
+  try {
+    const j = await (await fetch('/api/access-code')).json();
+    document.getElementById('accessCodeState').textContent = j.set ? 'A code is set.' : 'No code is set: other computers are refused.';
+  } catch (e) {}
+}
+async function sendAccessCode(code) {
+  const msg = document.getElementById('accessCodeMsg');
+  const res = await fetch('/api/access-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  const j = await res.json();
+  msg.textContent = res.ok ? (j.status === 'set' ? 'Code set.' : 'Code removed.') : (j.error || 'Failed.');
+  msg.className = res.ok ? 'saveMsg' : 'saveMsg err';
+  if (res.ok) document.getElementById('accessCodeInput').value = '';
+  loadAccessCodeState();
+}
+document.getElementById('accessCodeSave').onclick = () => sendAccessCode(document.getElementById('accessCodeInput').value);
+document.getElementById('accessCodeClear').onclick = () => { if (confirm('Remove the access code? Other computers will be refused until a new one is set.')) sendAccessCode(''); };
+
 async function loadSettings() {
+  loadAccessCodeState();
   const res = await fetch('/api/config');
   const data = await res.json();
   settingsFields = data.fields;
@@ -918,9 +927,25 @@ function renderConfigErrors(errorText) {
     items.map(i => `<li>${i}</li>`).join('')}</ul></div>`;
 }
 
+const SETTINGS_TAB_OF = {
+  start_date: 'data', use_stooq_fallback: 'data', jump_threshold: 'data', pause_seconds: 'data',
+  auto_update_enabled: 'data', auto_update_time: 'data', auto_update_sp500: 'data', auto_update_sp400: 'data', auto_update_sp600: 'data',
+  horizon: 'discovery', move_atr: 'discovery', discovery_frac: 'discovery', corr_prune_threshold: 'discovery',
+  test_all_buckets: 'discovery', multithreading: 'discovery',
+  cost_sp500: 'costs', cost_sp400: 'costs', cost_sp600: 'costs',
+  risk_per_trade_pct: 'trade', max_open_risk_pct: 'trade', watchlist_stop_atr: 'trade', target_r_multiple: 'trade', fill_check_buffer: 'trade',
+  network_access_enabled: 'network',
+};
+
 function renderSettingsForm() {
-  const form = document.getElementById('settingsForm');
-  form.innerHTML = settingsFields.map(f => {
+  const byTab = { data: [], discovery: [], costs: [], trade: [], network: [] };
+  settingsFields.forEach(f => byTab[SETTINGS_TAB_OF[f.key] || 'data'].push(f));
+  Object.keys(byTab).forEach(tab => {
+    document.getElementById(`setFields-${tab}`).innerHTML = byTab[tab].map(f => settingFieldHtml(f)).join('');
+  });
+}
+
+function settingFieldHtml(f) {
     const val = settingsValues[f.key];
     let input;
     if (f.type === 'boolean') {
@@ -939,8 +964,14 @@ function renderSettingsForm() {
       ${input}
       <div class="help">${f.help}</div>
     </div>`;
-  }).join('');
 }
+
+document.querySelectorAll('.setTabBtn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.setTabBtn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.setPanel').forEach(p => p.classList.toggle('active', p.id === `settab-${btn.dataset.settab}`));
+  });
+});
 
 function renderStartOverrides() {
   const box = document.getElementById('startOverridesBox');
@@ -1096,7 +1127,6 @@ function renderJobProgress(status) {
     loadPatterns();
     loadWatchlist();
     loadMarketInsights();
-    loadMonthHighlights();
     if (psPatternId !== null) psLoad(psPatternId, psView);
   }
   previousJobStatus = status.status;
@@ -1423,7 +1453,8 @@ function tlCurrentHtml(rows) {
       : `<button class="tlAct" data-act="exit" data-id="${t.id}">Add Exit</button>`)
       + `<button class="tlAct" data-act="edit" data-id="${t.id}">Edit</button>`;
     const exits = t.exits.length ? `<div class="textFaint">exits: ${t.exits.map(e => `${e.shares} @ ${fmtPrice(e.price)} (${e.date})`).join('; ')}</div>` : '';
-    return `<tr><td>${tlEsc(t.ticker)}</td><td>${t.side}</td><td>${t.status === 'planned' ? 'Pending' : 'Open'}</td>
+    const flags = (t.fill_flags || []).map(f => `<div class="tlFlag" title="${tlEsc(f.text)}">&#9873; Check ${f.kind === 'entry' ? 'entry fill' : f.kind + ' fill'} (${f.date})</div>`).join('');
+    return `<tr><td>${tlEsc(t.ticker)}${flags}</td><td>${t.side}</td><td>${t.status === 'planned' ? 'Pending' : 'Open'}</td>
       <td>${shares}</td><td>${price}${exits}</td><td>${fmtPrice(t.stop)}</td><td>${fmtPrice(t.target)}</td><td>${tlRiskCell(t)}</td><td>${tlCloseCell(t)}</td>
       <td style="text-align:left">${tlEsc(t.notes)}</td><td style="white-space:nowrap">${acts}</td></tr>`;
   }).join('');
@@ -1944,115 +1975,7 @@ document.getElementById('psSortDir').addEventListener('click', () => {
 });
 
 // ========================================================================
-// Date Insights page
-// ========================================================================
-const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-let diMonth = new Date().getMonth() + 1;
-let diView = 'all';
-let diPatternRows = [];
-let diStockMatches = [];
-let diLoadedTabs = new Set();
-let diPatternSort = { col: 'edge', ascending: false };
-
-function getDiViewField(row, field) { return row[`${field}_${diView}`]; }
-
-const DI_PATTERN_COLUMNS = [
-  { id: 'cond', label: 'Conditions', html: true, get: r => r.conditions_html },
-  { id: 'bias', label: 'Pre-Index Bias', numeric: true, get: r => r.pre_index_bias, fmt: fmtPct0 },
-  { id: 'cases', label: 'Cases Found', numeric: true, get: r => diView === 'all' ? r.n_all : r.n_flagged, fmt: fmtInt },
-  { id: 'ret5', get label() { return `${horizonDays}-day Return`; }, numeric: true, get: r => getDiViewField(r, 'mean_fwd_return'), fmt: fmtPctColored },
-  { id: 'edge', label: 'Edge', numeric: true, get: r => getDiViewField(r, 'effect'), fmt: fmtPctColored },
-  { id: 'fdr', label: 'FDR', numeric: true, get: r => getDiViewField(r, 'q_value'), fmt: fmtPct0 },
-  { id: 'stocks', label: 'Stocks Agreed', numeric: true, get: r => getDiViewField(r, 'breadth_stocks'), fmt: fmtPct0 },
-  { id: 'years', label: 'Years Agreed', numeric: true, get: r => getDiViewField(r, 'breadth_years'), fmt: fmtPct0 },
-  { id: 'yearconc', label: 'Year Concentration', get: r => fmtConcentration(r.top3_year_share, r.mean_excl_top3, r.reference_mean) },
-  { id: 'stocksLink', label: 'Stocks', html: true, get: r => `<a href="#pattern-stocks?pattern_id=${r.pattern_id}&view=${diView}">View stocks \u2192</a>` },
-];
-
-function renderMonthButtons() {
-  const box = document.getElementById('diMonthButtons');
-  box.innerHTML = MONTH_NAMES.map((name, i) =>
-    `<button class="monthBtn ${diMonth === i + 1 ? 'active' : ''}" data-month="${i + 1}">${name}</button>`).join('');
-  box.querySelectorAll('.monthBtn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      diMonth = parseInt(btn.dataset.month, 10);
-      diLoadedTabs = new Set();
-      renderMonthButtons();
-    });
-  });
-  diLoadTab('patterns');
-}
-
-async function diLoadTab(tab) {
-  const status = tab === 'patterns' ? document.getElementById('diStatus') : document.getElementById('diStockStatus');
-  status.textContent = 'Loading...';
-  if (tab === 'patterns') {
-    const res = await fetch(`/api/date-insights/patterns?month=${diMonth}&index=${encodeURIComponent(currentIndex)}`);
-    diPatternRows = await res.json();
-    diRenderPatterns();
-  } else {
-    const res = await fetch(`/api/date-insights/stocks?month=${diMonth}&index=${encodeURIComponent(currentIndex)}`);
-    diStockMatches = await res.json();
-    diRenderStocks();
-  }
-  diLoadedTabs.add(tab);
-  status.textContent = '';
-}
-
-function diRenderPatterns() {
-  let rows = diPatternRows.filter(r => getDiViewField(r, 'effect') != null);
-  rows = srApplySort(rows, DI_PATTERN_COLUMNS, diPatternSort);
-  srRenderGenericTable('diPatternTable', rows, DI_PATTERN_COLUMNS, diPatternSort, s => { diPatternSort = s; diRenderPatterns(); });
-}
-
-function diRenderStocks() {
-  const container = document.getElementById('diStockCards');
-  const status = document.getElementById('diStockStatus');
-  if (!diStockMatches.length) {
-    status.textContent = '';
-    container.innerHTML = '<p class="placeholder">No stocks have enough historical occurrences of a pattern for this month.</p>';
-    return;
-  }
-  const byTicker = {};
-  for (const m of diStockMatches) {
-    (byTicker[m.ticker] = byTicker[m.ticker] || []).push(m);
-  }
-  const tickers = Object.keys(byTicker).sort((a, b) => {
-    const topA = Math.max(...byTicker[a].map(m => m.historical_return));
-    const topB = Math.max(...byTicker[b].map(m => m.historical_return));
-    return topB - topA;
-  });
-  status.textContent = `${tickers.length} ticker${tickers.length === 1 ? '' : 's'} with a historically validated ${MONTH_NAMES[diMonth - 1]} pattern`;
-  container.innerHTML = tickers.map(t => {
-    const group = byTicker[t].slice().sort((a, b) => b.historical_return - a.historical_return);
-    const top = group[0];
-    const extra = group.length - 1;
-    return `<a class="watchlistCard" href="#stock-research?ticker=${t}" style="text-decoration:none;color:inherit;display:block">
-      <div class="ticker">${t}</div>
-      <div class="badge">${top.badge}</div>
-      <div class="return">${fmtPctColored(top.historical_return)} historical return</div>
-      ${extra > 0 ? `<div class="extra">+${extra} more match${extra === 1 ? '' : 'es'}</div>` : ''}
-    </a>`;
-  }).join('');
-}
-
-document.querySelectorAll('.tabBtn[data-ditab]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tabBtn[data-ditab]').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('#page-date-insights .tabPanel').forEach(p => p.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById(`ditab-${btn.dataset.ditab}`).classList.add('active');
-    if (!diLoadedTabs.has(btn.dataset.ditab)) diLoadTab(btn.dataset.ditab);
-  });
-});
-document.getElementById('diViewToggle').addEventListener('click', () => {
-  diView = diView === 'all' ? 'flagged' : 'all';
-  document.getElementById('diViewToggle').textContent = `View: ${diView === 'all' ? 'All Data' : 'Index-Only Data'}`;
-  diRenderPatterns();
-});
-
-// ========================================================================
-// Dashboard: Market Insights & Month Highlights
+// Dashboard: Market Insights
 // ========================================================================
 function isoDateToMDY(iso) {
   // "2026-10-28" -> "10/28/2026" -- matches the Rediscovery banner's date
@@ -2098,51 +2021,6 @@ function vixCardHtml(v) {
   </div>`;
 }
 
-const FULL_MONTH_NAMES = ['January','February','March','April','May','June','July','August',
-                          'September','October','November','December'];
-
-async function loadMonthHighlights() {
-  const res = await fetch(`/api/dashboard/month-highlights?index=${encodeURIComponent(currentIndex)}`);
-  const data = await res.json();
-  document.getElementById('mhHeader').innerHTML =
-    `${FULL_MONTH_NAMES[data.month - 1]}'s History <a href="#date-insights" style="font-size:0.55em;margin-left:0.5em">View Date Insights &rarr;</a>`;
-
-  const content = document.getElementById('mhContent');
-  if (!data.patterns.length) {
-    content.innerHTML = '<p class="placeholder">Time to relax -- nothing notable this month.</p>';
-    return;
-  }
-
-  const stockCards = data.stocks.map(s => {
-    return `<a class="watchlistCard" href="#stock-research?ticker=${s.ticker}" style="text-decoration:none;color:inherit;display:block">
-      <div class="ticker">${s.ticker}</div>
-      <div class="badge">${s.badge}</div>
-      <div class="return">${fmtPctColored(s.return)} historical return</div>
-    </a>`;
-  }).join('');
-
-  const patternRows = data.patterns.map(p => {
-    const pct = (p.return >= 0 ? '+' : '') + (p.return * 100).toFixed(2) + '%';
-    const cls = p.return >= 0 ? 'changePositive' : 'changeNegative';
-    return `<tr>
-      <td>${p.conditions_html}</td>
-      <td style="text-align:right" class="${cls}">${pct}</td>
-      <td><a href="#pattern-stocks?pattern_id=${p.pattern_id}&view=${p.view}">View stocks \u2192</a></td>
-    </tr>`;
-  }).join('');
-
-  content.innerHTML = `<div style="display:flex;flex-wrap:wrap">
-    <div style="flex:1;min-width:280px">
-      <h3 style="font-size:0.95em;margin-bottom:0.4em">Top Stocks</h3>
-      <div class="watchlistGrid">${stockCards}</div>
-    </div>
-    <div style="flex:1;min-width:280px">
-      <h3 style="font-size:0.95em;margin-bottom:0.4em">Top Patterns</h3>
-      <table style="font-size:0.78em"><tbody>${patternRows}</tbody></table>
-    </div>
-  </div>`;
-}
-
 // ========================================================================
 // Initial load
 // ========================================================================
@@ -2154,9 +2032,7 @@ window.addEventListener('hashchange', handleHashChange);
   handleHashChange();
   loadPatterns();
   loadWatchlist();
-  renderMonthButtons();
   loadMarketInsights();
-  loadMonthHighlights();
 })();
 </script>
 </body>

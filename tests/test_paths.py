@@ -77,6 +77,11 @@ def test_stage_command_development_and_frozen(monkeypatch, tmp_path):
     assert cmd[0] == sys.executable and cmd[1].endswith("m2_features.py") and cmd[2:] == ["--x"]
     _freeze(monkeypatch, tmp_path)
     assert stage_runner.stage_command(stage, ["--x"]) == [sys.executable, "--run-stage", "m2", "--x"]
+    # the windowed viewer starts stages through the console program next to it
+    viewer = tmp_path / "PatternResearchViewer.exe"
+    (tmp_path / "PatternResearch.exe").write_text("x")
+    monkeypatch.setattr(sys, "executable", str(viewer))
+    assert stage_runner.stage_command(stage, [])[0] == str(tmp_path / "PatternResearch.exe")
 
 
 def test_every_job_stage_has_a_runner_module():

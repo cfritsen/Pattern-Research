@@ -28,8 +28,10 @@ def load_panel(cfg: dict, uni: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     if not available:
         raise RuntimeError("No feature/outcome files found for any ticker in this index; "
                            "run Full Rediscovery from the start.")
+    from patternlab.humanize import LEGACY_FEATURES
+    # a feature file written before 2026-12-24 still has a 'month' column until M2 runs again; it is no longer a feature
     feature_cols = [c for c in pd.read_parquet(feat_dir / f"{available[0]}.parquet").columns
-                    if c != "tradable"]
+                    if c != "tradable" and c not in LEGACY_FEATURES]
     added_by_ticker = uni.set_index("data_ticker")["date_added"]
     frames = []
     for t in available:

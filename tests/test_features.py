@@ -126,7 +126,7 @@ def test_every_computed_feature_has_labels_and_abbreviations():
     df, idxc = synth()
     vix = pd.Series(15.0, index=idxc.index)
     cols = [c for c in compute_features(df, idxc, market_features(idxc, vix)).columns if c != "tradable"]
+    assert "month" not in cols and "month" not in ALL_FEATURES          # removed 2026-12-24 (owner)
     for c in cols:
         assert c in ALL_FEATURES, c
-        if c != "month":
-            assert c in FEATURE_INFO and c in FEATURE_ABBR, c
+        assert c in FEATURE_INFO and c in FEATURE_ABBR, c

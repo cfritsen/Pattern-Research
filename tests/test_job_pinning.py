@@ -28,7 +28,7 @@ def test_job_stays_on_its_index_when_config_changes(tmp_path, monkeypatch):
     class Done:
         returncode = 0
 
-    def fake_run(cmd, cwd, stdout, stderr, env):
+    def fake_run(cmd, cwd, stdout, stderr, env, creationflags=0):
         # the stage reads the job's frozen copy, whatever config.yaml says by now
         seen.append(yaml.safe_load(Path(env["PATTERNLAB_CONFIG"]).read_text())["index"])
         return Done()

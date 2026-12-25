@@ -1,7 +1,9 @@
 from __future__ import annotations
 import pandas as pd
 
-CATEGORICAL = {"month"}
+# Categorical (unordered) features. None now: the calendar month feature was removed on 2026-12-24 (owner), since none
+# of the passed patterns used it. The code paths that handle categorical features stay, harmlessly empty.
+CATEGORICAL: set[str] = set()
 # 0/1 flags that are their own bucket (no quantiles). Only bucket 1 ("the flag is on") is tested, bucket 0 is the
 # ordinary state of most days. Owner decision 2026-12-15 for the recent-structure-break flags.
 FLAGS = {"bull_break_10d", "bear_break_10d"}

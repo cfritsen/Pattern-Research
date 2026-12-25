@@ -1,6 +1,7 @@
 """The one entry point of the compiled program (and usable from source).
 
   <program>                       start the app (what run_app.py does)
+  <program> --serve [--port N]    headless server + scheduler, no window (what the Windows service runs)
   <program> --run-stage m1 ...    run one pipeline stage in this process (the job runner starts the program
                                   this way, because a compiled program has no separate Python to run scripts with)
 """
@@ -46,14 +47,28 @@ def smoke() -> None:
 
 def main() -> None:
     multiprocessing.freeze_support()          # must come first: lets the search's worker processes start in a compiled build
+    import os
+    for name in ("stdout", "stderr"):         # the windowed program has no console: give printing somewhere harmless to go
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w"))
     from patternlab.stage_runner import handle_stage_request
     if handle_stage_request(sys.argv):
         return
     from patternlab.paths import ensure_home
-    ensure_home()
+    viewer_only = "--smoke" not in sys.argv and "--serve" not in sys.argv
+    if viewer_only:
+        from serve import server_running
+        if not server_running():
+            ensure_home()                     # this window will host its own server, so it needs a home
+        # else: only a viewer of the running server; it needs no data folder of its own
+    else:
+        ensure_home()
     if "--smoke" in sys.argv:
         smoke()
         return
+    if "--serve" in sys.argv:
+        import serve
+        raise SystemExit(serve.main(sys.argv[1:]))
     import run_app
     run_app.main()
 

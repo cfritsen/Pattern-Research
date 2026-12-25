@@ -114,7 +114,9 @@ def _run_chain(job_name: str, stage_ids: list[str], cfg: dict, cfg_path: Path):
         with open(log_path, "w", encoding="utf-8") as logf:
             proc = subprocess.run(
                 stage_command(stage, extra_args),
-                cwd=PROJECT_ROOT, stdout=logf, stderr=subprocess.STDOUT, env=env)
+                cwd=PROJECT_ROOT, stdout=logf, stderr=subprocess.STDOUT, env=env,
+                # no console window flashes up when the server runs in the windowed viewer
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             with _lock:
@@ -220,7 +222,43 @@ def remove_queued(position: int) -> bool:
     return False
 
 
+def discovery_fingerprint(cfg: dict) -> dict:
+    """The settings that can change what a full discovery finds, for this config's index (owner, 2026-12-24: the
+    'settings have changed, consider a full rediscovery' notice is only for these).
+
+    Included: start date, Stooq fallback, jump threshold, start-date overrides (the price data M1 builds and cleans);
+    horizon, move size, discovery fraction (outcomes and the discovery/test split); disabled features, correlation prune
+    threshold, test-all-buckets, the z cutoff, and THIS index's trading cost (what the search tests and what it needs to pass).
+    Not included, because they cannot change a discovery's result: the folders, the pause between fetches and
+    multithreading (speed only; same searches either way), the daily-update schedule, network access, the Trade Log
+    and risk settings, the fill-check buffer, other indices' costs, and the signal-stage cutoffs (not part of M1-M6)."""
+    from patternlab.config import cost_for, z_cutoff_for
+    num = lambda v: None if v is None else float(v)
+    return {
+        "start_date": None if cfg.get("start_date") is None else str(cfg["start_date"]),
+        "use_stooq_fallback": bool(cfg.get("use_stooq_fallback", True)),
+        "jump_threshold": num(cfg.get("jump_threshold")),
+        "start_overrides": sorted((str(k), str(v)) for k, v in (cfg.get("start_overrides") or {}).items()),
+        "horizon": cfg.get("horizon"),
+        "move_atr": num(cfg.get("move_atr")),
+        "discovery_frac": num(cfg.get("discovery_frac")),
+        "disabled_features": sorted(cfg.get("disabled_features") or []),
+        "corr_prune_threshold": num(cfg.get("corr_prune_threshold", 0.7)),
+        "test_all_buckets": bool(cfg.get("test_all_buckets", False)),
+        "z_cutoff": z_cutoff_for(cfg),
+        "cost": cost_for(cfg),
+    }
+
+
+HASH_VERSION = 2
+
+
 def _config_hash(cfg: dict) -> str:
+    return hashlib.sha256(json.dumps(discovery_fingerprint(cfg), sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _legacy_config_hash(cfg: dict) -> str:
+    """How logs written before 2026-12-24 hashed the config: every setting, so any change counted."""
     return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -260,6 +298,7 @@ def _record_discovery_completion(cfg: dict):
     _discovery_log_path(cfg["index"]).write_text(json.dumps({
         "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "config_hash": _config_hash(cfg),
+        "hash_version": HASH_VERSION,
     }, indent=2))
 
 
@@ -275,4 +314,13 @@ def discovery_status() -> dict:
     completed = datetime.fromisoformat(data["completed_at"])
     days_ago = (datetime.now(timezone.utc) - completed).days
     return {"completed_at": data["completed_at"], "days_ago": days_ago,
-            "config_changed": data.get("config_hash") != _config_hash(cfg), "never_run": False}
+            "config_changed": _config_changed(data, cfg), "never_run": False}
+
+
+def _config_changed(log: dict, cfg: dict) -> bool:
+    if log.get("hash_version") == HASH_VERSION:
+        return log.get("config_hash") != _config_hash(cfg)
+    # A log from before the notice was narrowed holds a hash of EVERY setting, which cannot be reduced to the
+    # relevant ones. If nothing at all changed it is still unchanged; otherwise it says "changed" (the safe side) until
+    # the next full rediscovery writes a log in the new form.
+    return log.get("config_hash") != _legacy_config_hash(cfg)

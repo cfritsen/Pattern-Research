@@ -6,6 +6,7 @@ Both ways run the same script file's `if __name__ == "__main__":` block, so the 
 from __future__ import annotations
 import runpy
 import sys
+from pathlib import Path
 
 from patternlab.paths import is_frozen, resource_dir
 
@@ -24,7 +25,11 @@ RUN_STAGE_FLAG = "--run-stage"
 def stage_command(stage: dict, extra_args: list[str]) -> list[str]:
     """The command line that runs a stage. `stage` is an entry of jobs.STAGES ({'id', 'script', ...})."""
     if is_frozen():
-        return [sys.executable, RUN_STAGE_FLAG, stage["id"], *extra_args]
+        # Always the console program (PatternResearch.exe), even when the windowed viewer is the one running: the
+        # windowed program has no console, so a stage's output could not be captured the same way.
+        console_exe = Path(sys.executable).with_name("PatternResearch.exe")
+        exe = str(console_exe) if console_exe.exists() else sys.executable
+        return [exe, RUN_STAGE_FLAG, stage["id"], *extra_args]
     return [sys.executable, str(resource_dir() / stage["script"]), *extra_args]
 
 

@@ -3,11 +3,12 @@ import subprocess
 import sys
 import pandas as pd
 from pathlib import Path
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory, Response
+from patternlab import access
 from patternlab.config import (
     load_config, ensure_dirs, read_raw_config, save_config, risk_limits_for,
     DEFAULT_RISK_PER_TRADE_PCT, DEFAULT_MAX_OPEN_RISK_PCT, DEFAULT_WATCHLIST_STOP_ATR, watchlist_stop_atr_for,
-    DEFAULT_TARGET_R, target_r_for,
+    DEFAULT_TARGET_R, target_r_for, DEFAULT_FILL_BUFFER, fill_buffer_for,
     validate_config, ConfigError, VALID_HORIZONS, cost_for, DEFAULT_INDEX_COSTS,
 )
 from patternlab.db import connect
@@ -16,7 +17,7 @@ from patternlab.reports import load_clusters, build_pattern_context, pattern_vie
 from patternlab.humanize import badge_text, FEATURE_INFO, ALL_FEATURES, conditions_html
 from patternlab.universe_fetch import get_universe, get_index_proxy, PROVIDERS
 from patternlab.jobs import start_job, remove_queued, clear_results, get_status, discovery_status, price_update_status, STAGES
-from patternlab.watchlist import compute_watchlist, load_edges, compute_matching_table, matching_table_to_api_rows, compute_pattern_matches, compute_month_patterns_context, compute_month_stock_matches, compute_current_month_highlights
+from patternlab.watchlist import compute_watchlist, load_edges, compute_matching_table, matching_table_to_api_rows, compute_pattern_matches
 from datetime import datetime
 from flask import Response
 from patternlab import trade_log as tlog
@@ -68,6 +69,10 @@ FIELD_METADATA = [
      "help": "Percent of Account Value one trade may risk (shares x distance to the stop). The Trade Log warns before recording a trade above it; you can still record it after confirming."},
     {"key": "watchlist_stop_atr", "label": "Default stop distance (ATR)", "type": "number", "min": 0.1, "max": 20, "step": 0.1,
      "help": "There are no signals, so stops are a sizing convention: this many ATR from the price. Used by the Watchlist Account Filter (each stock's assumed stop) and to autofill the stop in a new Trade Log trade. Default 2 (the distance the stop tests used). Not a claim that this stop is better than another."},
+    {"key": "network_access_enabled", "label": "Network access (other computers at home)", "type": "boolean",
+     "help": "Let other computers on your home network open this app in a browser at http://<this PC's address>:5151. They need the access code set below. Takes effect when the background service restarts. Off: only this PC can open it."},
+    {"key": "fill_check_buffer", "label": "Trade Log: fill-check buffer ($)", "type": "number", "min": 0, "max": 5, "step": 0.01,
+     "help": "A trade is flagged 'check for a fill' when the day's price range reached, or came within this many dollars of, its stop, target or pending entry price. Covers small price differences between Yahoo and your broker. A flag means go check your broker; it never changes a trade. Default 0.10."},
     {"key": "target_r_multiple", "label": "Default target (R multiple)", "type": "number", "min": 0.1, "max": 20, "step": 0.1,
      "help": "Autofills the target in a new Trade Log trade at this multiple of the stop distance (2 = twice as far from the price as the stop). Default 2. A convention, not a tested target."},
     {"key": "max_open_risk_pct", "label": "Trade Log: max open risk (%)", "type": "number", "min": 0.01, "max": 100, "step": 0.1,
@@ -86,6 +91,82 @@ def _cfg_for(index: str) -> dict:
     cfg["index"] = index
     ensure_dirs(cfg)
     return cfg
+
+
+_throttle = access.Throttle()
+
+
+def _access_ctx():
+    """(raw settings, {'data_dir': ...}) for the access checks. A missing or broken config.yaml must not lock the PC out
+    of the Settings page that fixes it, so any problem falls back to the defaults and the standard data folder."""
+    try:
+        cfg = read_raw_config()
+    except Exception:
+        cfg = {}
+    try:
+        data_dir = str(load_config()["data_dir"])
+    except Exception:
+        from patternlab.paths import app_home
+        data_dir = str(app_home() / "data")
+    return cfg, {"data_dir": data_dir}
+
+
+@app.before_request
+def _guard():
+    """Who may do what (see patternlab/access.py): the PC itself freely; other computers need network access on,
+    a set access code and a login; some routes answer only to the PC."""
+    cfg, cfg_dir = _access_ctx()
+    authed = False
+    tok = access.token_for(cfg_dir)
+    if tok is not None:
+        import hmac as _hmac
+        authed = _hmac.compare_digest(request.cookies.get(access.COOKIE, ""), tok)
+    action, status, message = access.decide(
+        request.method, request.path, request.remote_addr, request.headers.get("Host"), request.headers.get("Origin"),
+        bool(cfg.get("network_access_enabled", True)), access.code_is_set(cfg_dir), authed)
+    if action == "allow":
+        if (request.method, request.path) == ("POST", "/api/login"):
+            return _login(cfg_dir)
+        return None
+    if action == "login" and request.method == "GET" and not request.path.startswith("/api/"):
+        return Response(access.LOGIN_PAGE, status=401, mimetype="text/html")
+    return jsonify({"error": message}), status
+
+
+def _login(cfg_dir):
+    addr = request.remote_addr or "?"
+    left = _throttle.locked(addr)
+    if left:
+        return jsonify({"error": f"Too many wrong codes. Try again in {int(left) + 1} seconds."}), 429
+    code = (request.get_json(silent=True) or {}).get("code", "")
+    if not access.check_login(cfg_dir, code):
+        _throttle.failed(addr)
+        return jsonify({"error": "Wrong code."}), 401
+    _throttle.ok(addr)
+    resp = jsonify({"status": "ok"})
+    resp.set_cookie(access.COOKIE, access.token_for(cfg_dir), max_age=access.COOKIE_DAYS * 86400,
+                    httponly=True, samesite="Lax")
+    return resp
+
+
+@app.get("/api/access-code")
+def api_access_code_status():
+    return jsonify({"set": access.code_is_set(_access_ctx()[1])})
+
+
+@app.post("/api/access-code")
+def api_access_code_set():
+    """PC only (see access.LOCAL_ONLY). An empty code removes it (other computers are then refused)."""
+    code = (request.get_json(silent=True) or {}).get("code", "")
+    cfg_dir = _access_ctx()[1]
+    if not code:
+        access.clear_code(cfg_dir)
+        return jsonify({"status": "removed"})
+    try:
+        access.set_code(cfg_dir, code)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"status": "set"})
 
 
 @app.get("/")
@@ -174,6 +255,8 @@ def api_get_config():
     cfg.setdefault("max_open_risk_pct", DEFAULT_MAX_OPEN_RISK_PCT)
     cfg.setdefault("watchlist_stop_atr", DEFAULT_WATCHLIST_STOP_ATR)
     cfg.setdefault("target_r_multiple", DEFAULT_TARGET_R)
+    cfg.setdefault("fill_check_buffer", DEFAULT_FILL_BUFFER)
+    cfg.setdefault("network_access_enabled", True)
     cfg.setdefault("auto_update_enabled", True)
     cfg.setdefault("auto_update_time", "14:00")
     for _i in ("sp500", "sp400", "sp600"):
@@ -355,6 +438,7 @@ def _tl_state(conn) -> dict:
     for t in trades:
         if t["status"] in ("planned", "open"):
             t["recent_close"] = tlog.latest_close(cfg, t["ticker"], t["index_name"])
+            t["fill_flags"] = tlog.fill_flags(cfg, t, fill_buffer_for(cfg))
     per, mx = risk_limits_for(cfg)
     return {"account": tlog.account_summary(conn), "trades": trades, "ledger": tlog.list_ledger(conn),
             "limits": {"per_trade_pct": per, "max_open_pct": mx},
@@ -470,6 +554,12 @@ def api_trade_defaults():
     return jsonify({"atr": r["atr"], "close": r["close"], "date": r["date"]} if r else {"atr": None})
 
 
+@app.get("/api/ping")
+def api_ping():
+    """Lets the viewer (and the service installer) tell this server from any other program on the port."""
+    return jsonify({"app": "pattern-research", "pid": os.getpid()})
+
+
 @app.get("/api/scheduler")
 def api_scheduler():
     """The daily update schedule: settings, the next run, how the current slot is going, the last log lines."""
@@ -493,60 +583,11 @@ def api_recent_closes():
     return jsonify(out)
 
 
-@app.get("/api/date-insights/patterns")
-def api_date_insights_patterns():
-    cfg0 = read_raw_config()
-    index = request.args.get("index", cfg0.get("index", "sp500"))
-    try:
-        month = int(request.args.get("month", ""))
-    except ValueError:
-        return jsonify({"error": "month must be an integer 1-12"}), 400
-    if not 1 <= month <= 12:
-        return jsonify({"error": "month must be between 1 and 12"}), 400
-    if index not in PROVIDERS:
-        return jsonify({"error": f"Unknown index {index!r}"}), 400
-    cfg = _cfg_for(index)
-    conn = connect(cfg)
-    edges_by_feature = load_edges(conn)
-    context = compute_month_patterns_context(conn, month, cost_for(cfg))
-    return jsonify(to_api_rows(context, edges_by_feature))
-
-
-@app.get("/api/date-insights/stocks")
-def api_date_insights_stocks():
-    cfg0 = read_raw_config()
-    index = request.args.get("index", cfg0.get("index", "sp500"))
-    try:
-        month = int(request.args.get("month", ""))
-    except ValueError:
-        return jsonify({"error": "month must be an integer 1-12"}), 400
-    if not 1 <= month <= 12:
-        return jsonify({"error": "month must be between 1 and 12"}), 400
-    if index not in PROVIDERS:
-        return jsonify({"error": f"Unknown index {index!r}"}), 400
-    cfg = _cfg_for(index)
-    conn = connect(cfg)
-    matches = compute_month_stock_matches(conn, month, cost_for(cfg))
-    return jsonify(matches)
-
 @app.get("/api/dashboard/market-insights")
 def api_market_insights():
     cfg = read_raw_config()
     return jsonify(compute_market_insights(cfg))
 
-
-@app.get("/api/dashboard/month-highlights")
-def api_month_highlights():
-    cfg0 = read_raw_config()
-    index = request.args.get("index", cfg0.get("index", "sp500"))
-    if index not in PROVIDERS:
-        return jsonify({"error": f"Unknown index {index!r}"}), 400
-    cfg = _cfg_for(index)
-    conn = connect(cfg)
-    month = datetime.now().month
-    data = compute_current_month_highlights(conn, month, cost_for(cfg))
-    data["month"] = month
-    return jsonify(data)
 
 if __name__ == "__main__":
     # threaded=True so status polls are served while a job's background

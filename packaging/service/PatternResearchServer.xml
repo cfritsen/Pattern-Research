@@ -1,0 +1,33 @@
+<!-- WinSW 2.x settings for the Pattern Research background server (step 5, piece 3).
+     install-service.ps1 fills in __DATA_HOME__ and copies this file next to PatternResearchServer.exe. -->
+<service>
+  <id>PatternResearchServer</id>
+  <name>Pattern Research Server</name>
+  <description>Runs the Pattern Research web app and the daily price update in the background, including before anyone logs in.</description>
+
+  <executable>%BASE%\PatternResearch.exe</executable>
+  <arguments>--serve</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <env name="PATTERNLAB_HOME" value="__DATA_HOME__" />
+
+  <!-- starts automatically, a little after boot, so the network is normally up; the scheduler retries if it is not -->
+  <startmode>Automatic</startmode>
+  <delayedAutoStart/>
+
+  <!-- built-in low-privilege account: no admin rights, no password to keep -->
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+    <allowservicelogon>true</allowservicelogon>
+  </serviceaccount>
+
+  <!-- if the server process dies, start it again (the last delay repeats) -->
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+
+  <logpath>__DATA_HOME__\data\logs</logpath>
+  <log mode="roll"></log>
+</service>

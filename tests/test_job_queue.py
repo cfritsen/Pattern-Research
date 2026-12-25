@@ -45,7 +45,7 @@ def test_queued_runs_go_one_at_a_time_each_on_its_own_index(monkeypatch):
     order = []
     peak = [0]
 
-    def fake_run(cmd, cwd, stdout, stderr, env):
+    def fake_run(cmd, cwd, stdout, stderr, env, creationflags=0):
         index = yaml.safe_load(Path(env["PATTERNLAB_CONFIG"]).read_text())["index"]
         running.append(index)
         peak[0] = max(peak[0], len(running))
@@ -65,7 +65,7 @@ def test_queued_runs_go_one_at_a_time_each_on_its_own_index(monkeypatch):
 
 
 def test_a_failed_run_does_not_stop_the_rest(monkeypatch):
-    def fake_run(cmd, cwd, stdout, stderr, env):
+    def fake_run(cmd, cwd, stdout, stderr, env, creationflags=0):
         index = yaml.safe_load(Path(env["PATTERNLAB_CONFIG"]).read_text())["index"]
         return Proc(1 if index == "sp400" else 0)
 

@@ -37,6 +37,13 @@ DEFAULT_WATCHLIST_STOP_ATR = 2.0     # default stop distance (x ATR): Watchlist 
 DEFAULT_TARGET_R = 2.0               # default target distance, in multiples of the stop distance (R), for the Trade Log's autofill
 
 
+DEFAULT_FILL_BUFFER = 0.10           # dollars: how near a stop, target or entry price counts as "check for a fill" (owner, 2026-12-24)
+
+
+def fill_buffer_for(cfg: dict) -> float:
+    return float(cfg.get("fill_check_buffer", DEFAULT_FILL_BUFFER))
+
+
 def target_r_for(cfg: dict) -> float:
     return float(cfg.get("target_r_multiple", DEFAULT_TARGET_R))
 
@@ -124,7 +131,7 @@ def save_config(cfg: dict, path: str | None = None) -> None:
         ordered["z_cutoff"] = cfg["z_cutoff"]
     if "signal_z_cutoff" in cfg:
         ordered["signal_z_cutoff"] = cfg["signal_z_cutoff"]
-    for key in ("risk_per_trade_pct", "max_open_risk_pct", "watchlist_stop_atr", "target_r_multiple",
+    for key in ("risk_per_trade_pct", "max_open_risk_pct", "watchlist_stop_atr", "target_r_multiple", "fill_check_buffer", "network_access_enabled",
                 "auto_update_enabled", "auto_update_time", "auto_update_sp500", "auto_update_sp400", "auto_update_sp600"):
         if key in cfg:
             ordered[key] = cfg[key]
@@ -162,7 +169,7 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
         import re as _re
         if not isinstance(cfg["auto_update_time"], str) or not _re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", cfg["auto_update_time"].strip()):
             errors.append(f"auto_update_time={cfg['auto_update_time']!r} must be a time as HH:MM (24-hour), for example 14:00.")
-    for key in ("auto_update_enabled", "auto_update_sp500", "auto_update_sp400", "auto_update_sp600"):
+    for key in ("network_access_enabled", "auto_update_enabled", "auto_update_sp500", "auto_update_sp400", "auto_update_sp600"):
         if key in cfg and not isinstance(cfg[key], bool):
             errors.append(f"{key}={cfg[key]!r} must be true or false.")
 
@@ -170,6 +177,9 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
                                         or not 0 < cfg["watchlist_stop_atr"] <= 20):
         errors.append(f"watchlist_stop_atr={cfg['watchlist_stop_atr']!r} must be a number greater than 0 and at most 20.")
 
+    if "fill_check_buffer" in cfg and (not isinstance(cfg["fill_check_buffer"], (int, float)) or isinstance(cfg["fill_check_buffer"], bool)
+                                       or not 0 <= cfg["fill_check_buffer"] <= 5):
+        errors.append(f"fill_check_buffer={cfg['fill_check_buffer']!r} must be a number from 0 to 5 (dollars).")
     if "target_r_multiple" in cfg and (not isinstance(cfg["target_r_multiple"], (int, float)) or isinstance(cfg["target_r_multiple"], bool)
                                        or not 0 < cfg["target_r_multiple"] <= 20):
         errors.append(f"target_r_multiple={cfg['target_r_multiple']!r} must be a number greater than 0 and at most 20.")
@@ -235,7 +245,8 @@ def validate_config(cfg: dict, path: str = "config.yaml") -> None:
             errors.append("disabled_features must be a list of feature-name strings.")
         else:
             from patternlab.humanize import ALL_FEATURES
-            unknown = [f for f in cfg["disabled_features"] if f not in ALL_FEATURES]
+            from patternlab.humanize import LEGACY_FEATURES
+            unknown = [f for f in cfg["disabled_features"] if f not in ALL_FEATURES and f not in LEGACY_FEATURES]
             if unknown:
                 errors.append(f"disabled_features contains unknown feature name(s): {unknown}. "
                               f"Valid names: {ALL_FEATURES}.")

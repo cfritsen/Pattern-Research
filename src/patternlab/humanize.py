@@ -44,7 +44,11 @@ FEATURE_INFO = {
     "mkt_dist_sma200": ("Market vs. 200-day Avg", "Market Below 200-day Avg", "Market Above 200-day Avg"),
     "vix_pct_252": ("VIX Level (1-year Rank)", "VIX Low for the Year", "VIX High for the Year"),
 }
-ALL_FEATURES = list(FEATURE_INFO.keys()) + ["month"]
+ALL_FEATURES = list(FEATURE_INFO.keys())
+# 'month' (calendar month) was removed as a feature on 2026-12-24. Results saved before then may still hold month
+# conditions until the next full rediscovery, so the wording code below still describes one, and a config that still
+# lists it under disabled_features is accepted.
+LEGACY_FEATURES = {"month"}
 MONTH_NAMES = {i: calendar.month_name[i] for i in range(1, 13)}
 
 PCT_FEATURES = {"ret_1", "ret_3", "ret_5", "ret_10", "ret_20", "macd_hist_pct", "atr_pct",

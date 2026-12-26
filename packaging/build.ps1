@@ -14,6 +14,7 @@ function Run($what, [scriptblock]$cmd) {
 
 Run "Installing the build requirements" { & $py -m pip install -r packaging\requirements-app.txt pyinstaller }
 Run "Installing patternlab (editable)"  { & $py -m pip install -e . }
+Run "Making the program icon"           { & $py packaging\make_icon.py }
 Run "PyInstaller"                       { & $py -m PyInstaller packaging\pattern_research.spec --noconfirm --distpath dist --workpath build }
 
 Write-Host ""

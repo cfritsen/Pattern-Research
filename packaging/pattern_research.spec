@@ -30,6 +30,7 @@ pyz = PYZ(a.pure)
 #                              (--run-stage) and --smoke. It has a console so its output can be captured.
 #   PatternResearchViewer.exe  windowed program: the viewer and tray icon, what the shortcuts start. No console
 #                              window appears at login.
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearch", console=True)
-viewer = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearchViewer", console=False)
+# icon: packaging/app.ico, made by make_icon.py (build.ps1 runs it first); the taskbar, window, Alt-Tab and shortcuts use it
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearch", console=True, icon="app.ico")
+viewer = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PatternResearchViewer", console=False, icon="app.ico")
 coll = COLLECT(exe, viewer, a.binaries, a.datas, name="PatternResearch")

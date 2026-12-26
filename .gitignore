@@ -12,3 +12,4 @@ reports/
 dist/
 build/
 packaging/service/WinSW*.exe
+packaging/app.ico

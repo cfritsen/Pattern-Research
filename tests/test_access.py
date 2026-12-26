@@ -132,3 +132,21 @@ def test_serve_host_follows_the_setting(monkeypatch):
     assert serve.configured_host() == "127.0.0.1"
     monkeypatch.setattr("patternlab.config.read_raw_config", lambda *a, **k: {})
     assert serve.configured_host() == "0.0.0.0"
+
+
+def test_market_insights_uses_the_resolved_data_folder_not_the_working_folder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text(open("config.yaml", encoding="utf-8").read(), encoding="utf-8")
+    elsewhere = tmp_path / "program_folder"
+    elsewhere.mkdir()
+    monkeypatch.setenv("PATTERNLAB_HOME", str(home))
+    monkeypatch.chdir(elsewhere)                              # the service starts in the program's own folder
+    import gui_server as g
+    seen = {}
+    monkeypatch.setattr(g, "compute_market_insights", lambda cfg: seen.update(cfg=cfg) or {})
+    r = g.app.test_client().get("/api/dashboard/market-insights", headers={"Host": "127.0.0.1:5151"})
+    assert r.status_code == 200
+    from pathlib import Path
+    assert Path(seen["cfg"]["data_dir"]).is_absolute() and str(Path(seen["cfg"]["data_dir"])).startswith(str(home))
+    assert not (elsewhere / "data").exists()

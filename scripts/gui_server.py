@@ -585,8 +585,9 @@ def api_recent_closes():
 
 @app.get("/api/dashboard/market-insights")
 def api_market_insights():
-    cfg = read_raw_config()
-    return jsonify(compute_market_insights(cfg))
+    # load_config(), not the raw settings: it turns the relative "data" folder into the app's real data folder. The raw
+    # value means "next to wherever the program was started", which for the service is the program's own folder.
+    return jsonify(compute_market_insights(load_config()))
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ param(
     [string]$DataHome = (Join-Path $env:ProgramData "PatternResearch")
 )
 $ErrorActionPreference = "Stop"
+try { Start-Transcript -Path (Join-Path $env:TEMP "PatternResearch-service-install.log") -Force | Out-Null } catch { }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {

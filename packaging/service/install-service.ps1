@@ -45,8 +45,15 @@ $wrapper = Join-Path $AppDir "PatternResearchServer.exe"
 $xmlOut = Join-Path $AppDir "PatternResearchServer.xml"
 if (Get-Service PatternResearchServer -ErrorAction SilentlyContinue) {
     Write-Host "Service already installed; reinstalling."
-    & $wrapper stop 2>$null | Out-Null
-    & $wrapper uninstall | Out-Null
+    if (Test-Path $wrapper) {
+        & $wrapper stop 2>$null | Out-Null
+        & $wrapper uninstall | Out-Null
+    } else {
+        # the wrapper file is gone (a rebuild of the program folder deletes it); remove the stale service entry directly
+        sc.exe stop PatternResearchServer 2>$null | Out-Null
+        sc.exe delete PatternResearchServer 2>$null | Out-Null
+    }
+    Start-Sleep -Seconds 2
 }
 # Windows Firewall: let computers on a PRIVATE (home) network reach the server on port 5151. Whether the server
 # listens on the network at all is the "Network access" setting; other computers also need the access code.

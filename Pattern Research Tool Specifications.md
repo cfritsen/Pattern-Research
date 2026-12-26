@@ -766,3 +766,7 @@ The original "nightly processing is cheap" assumption was never actually impleme
 
 - 2026-12-25 Step 8 (installer) confirmed by the owner in Windows Sandbox, including the Keep/Delete uninstall buttons. Remaining for the installer: set `packaging/version.txt` back to the intended release version (it was 1.0.1 for the upgrade test), commit, and optionally migrate existing data from the project folder to `C:\ProgramData\PatternResearch` (script not written; owner has not asked for it yet).
 
+- 2026-12-25 `install-service.ps1` now also copes with a stale service entry whose wrapper file was deleted by a rebuild (removes it with `sc.exe stop/delete`, then installs normally). The development order after `build.ps1` is therefore simply: run `install-service.ps1` again.
+
+- 2026-12-25 Moving the development PC to the installed app. Data carried over by hand: `config.yaml` plus the `data` folder WITHOUT the `_shuffle_test*` sandboxes (about 15 GB of the 18 GB; they are disposable), copied with robocopy into `C:\ProgramData\PatternResearch` BEFORE running the installer. Order: quit tray, `uninstall-service.ps1` (admin), `uninstall-shortcuts.ps1` (normal), copy, run the installer, check service and viewer. After this the installed app owns the data; the project folder's data becomes a stale copy. Never run the dev `install-service.ps1` again on a PC with the installer installed (same service name; it would repoint the service at `dist\`). Dev runs against the project folder as before.
+

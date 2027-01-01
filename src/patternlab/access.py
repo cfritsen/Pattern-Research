@@ -20,8 +20,13 @@ import time
 from pathlib import Path
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
-LOCAL_ONLY = {("POST", "/api/config"), ("GET", "/api/open-folder"), ("POST", "/api/jobs/start"),
-              ("POST", "/api/jobs/results/clear"), ("POST", "/api/jobs/queue/remove"), ("POST", "/api/access-code")}
+# Routes only the PC itself may use. Everything else, including starting jobs (Full Rediscovery from a laptop) and saving
+# settings, is open to a logged-in computer (owner, 2026-12-29). Opening a folder is a window on the PC's own screen;
+# the access code is what protects the app, so only the PC may set or clear it.
+LOCAL_ONLY = {("GET", "/api/open-folder"), ("POST", "/api/access-code")}
+# Settings another computer may not CHANGE (the PC may): where files go and who can connect. A laptop can still save the
+# rest of the Settings page; these fields must arrive unchanged. name -> value when the key is absent from config.yaml.
+REMOTE_LOCKED_SETTINGS = {"data_dir": None, "report_dir": None, "network_access_enabled": True}
 COOKIE = "pr_auth"
 COOKIE_DAYS = 30
 ITERATIONS = 200_000

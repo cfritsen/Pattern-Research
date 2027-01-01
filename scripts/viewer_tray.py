@@ -9,7 +9,9 @@ from __future__ import annotations
 import socket
 import threading
 
-LOCK_PORT = 5152                    # localhost only; holding it is what makes this the one viewer
+from patternlab import runtime
+
+LOCK_PORT = runtime.lock_port()   # 5152 (5161 in development mode); localhost only; holding it is what makes this the one viewer
 
 
 class ViewerController:

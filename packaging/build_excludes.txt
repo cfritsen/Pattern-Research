@@ -1,0 +1,16 @@
+# Modules of src/patternlab that are NOT part of the installed program. One per line; read by pattern_research.spec (they are
+# left out of the build) and checked by tests/test_build_contents.py (which fails if a module the program imports is listed here,
+# or if a module nothing in the program imports is missing from this list).
+# Development layer (changes ports and the scheduler when PATTERNLAB_DEV=1; patternlab/runtime.py is what the program keeps):
+patternlab.devmode
+# Research tools, run from the project folder only (scripts/horizon_check.py, pattern_r.py, signal and shuffle tests):
+patternlab.horizon_check
+patternlab.candidates
+patternlab.exit_timing
+patternlab.ma_fib
+patternlab.pattern_r
+patternlab.random_control
+patternlab.redundancy
+patternlab.replay
+patternlab.shuffle_null
+patternlab.signal_stage

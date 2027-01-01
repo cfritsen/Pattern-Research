@@ -269,6 +269,13 @@ def api_get_config():
 @app.post("/api/config")
 def api_save_config():
     cfg = request.get_json()
+    if not access.is_local_addr(request.remote_addr):
+        current = read_raw_config()
+        changed = [k for k, default in access.REMOTE_LOCKED_SETTINGS.items()
+                   if k in cfg and cfg[k] != current.get(k, default)]
+        if changed:
+            return jsonify({"error": "These settings can only be changed on the PC itself: " + ", ".join(changed)
+                                     + ". The rest of the settings can be saved from here."}), 403
     costs = dict(DEFAULT_INDEX_COSTS)
     for k in list(DEFAULT_INDEX_COSTS):
         if f"cost_{k}" in cfg:
@@ -596,4 +603,6 @@ if __name__ == "__main__":
     # lost if the dev-reloader restarts the process (e.g. editing a .py
     # file while a 20+ minute job is running).
     # Flask debug mode (an interactive debugger that can run code) is OFF unless PATTERNLAB_DEBUG=1 is set.
-    app.run(port=5151, debug=os.environ.get("PATTERNLAB_DEBUG") == "1", threaded=True, use_reloader=False)
+    from patternlab import runtime
+    runtime.refuse_installed_data()
+    app.run(port=runtime.server_port(), debug=os.environ.get("PATTERNLAB_DEBUG") == "1", threaded=True, use_reloader=False)

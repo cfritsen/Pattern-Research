@@ -90,9 +90,7 @@ def test_laptop_flow_refused_then_code_then_login_then_pc_only_still_refused(cli
     r = lan(c, "post", "/api/login", json={"code": "hunter22"})
     assert r.status_code == 200 and "pr_auth=" in r.headers["Set-Cookie"] and "HttpOnly" in r.headers["Set-Cookie"]
     assert lan(c, "get", "/api/ping").get_json()["app"] == "pattern-research"      # the cookie is kept by the client
-    assert lan(c, "post", "/api/jobs/start", json={}).status_code == 403             # PC-only even when logged in
-    assert lan(c, "get", "/api/open-folder?which=data_dir").status_code == 403
-    assert lan(c, "post", "/api/config", json={}).status_code == 403
+    assert lan(c, "get", "/api/open-folder?which=data_dir").status_code == 403       # PC-only even when logged in
     assert lan(c, "post", "/api/access-code", json={"code": "newnewnew"}).status_code == 403
 
 
@@ -150,3 +148,43 @@ def test_market_insights_uses_the_resolved_data_folder_not_the_working_folder(tm
     from pathlib import Path
     assert Path(seen["cfg"]["data_dir"]).is_absolute() and str(Path(seen["cfg"]["data_dir"])).startswith(str(home))
     assert not (elsewhere / "data").exists()
+
+
+def _logged_in_laptop(c):
+    pc = {"Host": "127.0.0.1:5151"}
+    c.post("/api/access-code", json={"code": "hunter22"}, headers=pc)
+    lan(c, "post", "/api/login", json={"code": "hunter22"})
+
+
+def test_a_logged_in_laptop_can_start_clear_and_remove_jobs(client, monkeypatch):
+    c, _ = client
+    import gui_server as g
+    calls = []
+    monkeypatch.setattr(g, "start_job", lambda job, idx: calls.append((job, idx)) or (True, "started"))
+    monkeypatch.setattr(g, "clear_results", lambda: calls.append("clear"))
+    monkeypatch.setattr(g, "remove_queued", lambda pos: calls.append(("rm", pos)) or True)
+    c.post("/api/access-code", json={"code": "hunter22"}, headers={"Host": "127.0.0.1:5151"})
+    assert lan(c, "post", "/api/jobs/start", json={"job": "full_rediscovery", "indices": ["sp500"]}).status_code == 401   # not logged in
+    lan(c, "post", "/api/login", json={"code": "hunter22"})
+    assert lan(c, "post", "/api/jobs/start", json={"job": "full_rediscovery", "indices": ["sp500"]}).status_code == 200
+    assert lan(c, "post", "/api/jobs/results/clear").status_code == 200
+    assert lan(c, "post", "/api/jobs/queue/remove", json={"position": 0}).status_code == 200
+    assert calls == [("full_rediscovery", ["sp500"]), "clear", ("rm", 0)]
+
+
+def test_a_laptop_can_save_settings_but_not_the_folders_or_network_access(client, monkeypatch):
+    c, _ = client
+    import gui_server as g
+    saved = []
+    current = {"data_dir": "data", "report_dir": "reports", "horizon": 5}          # network_access_enabled absent = on
+    monkeypatch.setattr(g, "read_raw_config", lambda *a, **k: dict(current))
+    monkeypatch.setattr(g, "save_config", lambda cfg, *a, **k: saved.append(dict(cfg)))
+    _logged_in_laptop(c)
+    ok = {"data_dir": "data", "report_dir": "reports", "network_access_enabled": True, "horizon": 10}
+    assert lan(c, "post", "/api/config", json=ok).status_code == 200 and saved[-1]["horizon"] == 10
+    for bad in ({"data_dir": "D:\\elsewhere"}, {"report_dir": "x"}, {"network_access_enabled": False}):
+        r = lan(c, "post", "/api/config", json={**ok, **bad})
+        assert r.status_code == 403 and "only be changed on the PC" in r.get_json()["error"]
+    assert len(saved) == 1
+    pc = c.post("/api/config", json={**ok, "network_access_enabled": False}, headers={"Host": "127.0.0.1:5151"})
+    assert pc.status_code == 200 and saved[-1]["network_access_enabled"] is False        # the PC may

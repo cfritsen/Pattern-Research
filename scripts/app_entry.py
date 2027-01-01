@@ -27,6 +27,14 @@ def smoke() -> None:
             importlib.import_module(mod)
         except Exception as e:
             problems.append(f"stage module {mod} does not import: {e!r}")
+    if is_frozen():
+        # the development layer and the research tools must not be in the installed program (packaging/build_excludes.txt)
+        for name in ("patternlab.devmode", "patternlab.horizon_check", "patternlab.pattern_r", "patternlab.signal_stage"):
+            try:
+                importlib.import_module(name)
+                problems.append(f"{name} is in the build but should be left out")
+            except ImportError:
+                pass
     client = gui_server.app.test_client()
     if client.get("/").status_code != 200:
         problems.append("the web page is not served")

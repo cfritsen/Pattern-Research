@@ -38,7 +38,11 @@ def load_panel(cfg: dict, uni: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
         f = pd.read_parquet(feat_dir / f"{t}.parquet")
         o = pd.read_parquet(out_dir / f"{t}.parquet", columns=[f"fwd_ret_{h0}", f"split_{h0}",
                                                                 "up_hit", "down_hit", "tradable"])
-        df = f[feature_cols].join(o)
+        # A price update (update_data = M1 + M2) extends the feature files to the newest bars but not the outcome files
+        # (M3, which only a full rediscovery rebuilds), so the features can run past the outcomes. Those newest days have
+        # no outcomes yet and are not part of any result: keep only days that have both. (Inner join: identical to the
+        # old join whenever the two cover the same days, as they do right after a rediscovery.)
+        df = f[feature_cols].join(o, how="inner")
         df["ticker"] = t
         # in_index is applied fresh here, per the active universe's own join
         # dates -- not stored in the shared feature/outcome files, so the

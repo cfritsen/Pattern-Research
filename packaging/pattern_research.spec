@@ -6,8 +6,13 @@ from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 
 STAGES = ["m1_fetch", "m2_features", "m3_outcomes", "m4_search", "m5_search", "m6_postprocess"]
 
+# Modules that are development or research tools, not part of the program (see packaging/build_excludes.txt)
+import os
+with open(os.path.join(SPECPATH, "build_excludes.txt"), encoding="utf-8") as _f:
+    NOT_SHIPPED = [ln.strip() for ln in _f if ln.strip() and not ln.startswith("#")]
+
 hidden = (
-    collect_submodules("patternlab")
+    collect_submodules("patternlab", filter=lambda name: name not in NOT_SHIPPED)
     + STAGES + ["gui_server", "run_app", "serve", "viewer_tray", "service_control"]            # scripts that are imported by name at run time
     + collect_submodules("webview")                 # desktop window backends
     + ["pyarrow", "yfinance", "lxml", "bs4", "waitress", "pystray", "pystray._win32", "PIL"]
@@ -22,7 +27,7 @@ a = Analysis(
     pathex=["../src", "../scripts"],
     datas=datas,
     hiddenimports=hidden,
-    excludes=["tkinter", "pytest"],
+    excludes=["tkinter", "pytest"] + NOT_SHIPPED,
 )
 pyz = PYZ(a.pure)
 # Two programs from one set of files:

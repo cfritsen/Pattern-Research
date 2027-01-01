@@ -15,6 +15,9 @@ SERVICE_NAME = "PatternResearchServer"
 def _sc(args: list[str], run=subprocess.run):
     if sys.platform != "win32":
         return None
+    from patternlab import runtime
+    if runtime.is_dev():                 # development never touches the installed app's service
+        return None
     try:
         return run(["sc.exe", *args], capture_output=True, text=True, timeout=15,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

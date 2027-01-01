@@ -12,7 +12,9 @@ import logging.handlers
 import sys
 from pathlib import Path
 
-HOST, PORT = "127.0.0.1", 5151
+from patternlab import runtime
+
+HOST, PORT = "127.0.0.1", runtime.server_port()     # 5151; 5160 in development mode (patternlab/runtime.py)
 APP_ID = "pattern-research"
 
 
@@ -53,7 +55,10 @@ def serve(host: str = HOST, port: int = PORT) -> int:
         log.error("cannot listen on %s:%s: %r", host, port, e)
         print(f"Cannot listen on {host}:{port}: {e}")
         return 1
-    scheduler.start_background()
+    if runtime.scheduler_allowed():
+        scheduler.start_background()
+    else:
+        log.info("development mode: the scheduler is not started")
     log.info("server started on %s:%s%s", host, port, " (network access on)" if host != HOST else " (this PC only)")
     try:
         server.run()
@@ -66,6 +71,8 @@ def serve(host: str = HOST, port: int = PORT) -> int:
 
 def configured_host() -> str:
     """0.0.0.0 (all network adapters) when network access is on in Settings, else this PC only."""
+    if runtime.is_dev():
+        return HOST                      # development: this PC only
     try:
         from patternlab.config import read_raw_config
         return "0.0.0.0" if read_raw_config().get("network_access_enabled", True) else HOST
@@ -74,6 +81,7 @@ def configured_host() -> str:
 
 
 def main(argv: list[str]) -> int:
+    runtime.refuse_installed_data()
     host, port = configured_host(), PORT
     if "--port" in argv:
         port = int(argv[argv.index("--port") + 1])

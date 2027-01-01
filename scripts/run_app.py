@@ -4,12 +4,15 @@ import threading
 import webview
 from gui_server import app
 
-HOST, PORT = "127.0.0.1", 5151
+from patternlab import runtime
+
+HOST, PORT = "127.0.0.1", runtime.server_port()     # 5151; 5160 in development mode
 
 
 def start_server():
     from patternlab import scheduler
-    scheduler.start_background()               # the daily price update; runs for as long as this program does
+    if runtime.scheduler_allowed():
+        scheduler.start_background()           # the daily price update; runs for as long as this program does
     # use_reloader=False is already required here -- the reloader spawns a
     # second process, which would break both the in-memory job-runner state
     # (jobs.py) and this single-process launch model entirely.
@@ -65,6 +68,7 @@ def main():
     # service is not installed) the window hosts its own server, as before, and the daily update runs only while it is open.
     import viewer_tray
     from serve import server_running
+    runtime.refuse_installed_data()
     holder = {}
     # One viewer at a time: a second launch asks the first to show its window and exits.
     lock = viewer_tray.become_primary(lambda: holder["ctrl"].show() if "ctrl" in holder else None)
